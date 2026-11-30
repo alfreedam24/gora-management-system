@@ -180,6 +180,59 @@ if (window.GORACapitalModule?.handles(moduleName)) {
   });
   return;
  }
+ 
+// =====================================================
+// GORA 2.0 — FIRST FOUR MODULES
+// =====================================================
+
+// 1. REPORTS
+if (window.GORAReportsModule?.handles(moduleName)) {
+  await window.GORAReportsModule.render(moduleName, {
+    db,
+    organization,
+    authUser,
+    profile,
+    toast
+  });
+  return;
+}
+
+// 2. CALENDAR & REMINDERS
+if (window.GORACalendarModule?.handles(moduleName)) {
+  await window.GORACalendarModule.render(moduleName, {
+    db,
+    organization,
+    authUser,
+    profile,
+    toast
+  });
+  return;
+}
+
+// 3. STAFF, BRANCHES & SETTINGS
+if (window.GORAStaffSettingsModule?.handles(moduleName)) {
+  await window.GORAStaffSettingsModule.render(moduleName, {
+    db,
+    organization,
+    authUser,
+    profile,
+    toast
+  });
+  return;
+}
+
+// 4. MEETINGS & FINES
+if (window.GORAMeetingsFinesModule?.handles(moduleName)) {
+  await window.GORAMeetingsFinesModule.render(moduleName, {
+    db,
+    organization,
+    authUser,
+    profile,
+    toast
+  });
+  return;
+}
+ 
   renderFutureModule(moduleName);
 });
 
