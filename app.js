@@ -280,8 +280,7 @@ async function renderMembers(){
   $('prevMemberPage').onclick=async()=>{membersPageIndex=Math.max(0,membersPageIndex-1);await renderMembers();};
   $('nextMemberPage').onclick=async()=>{membersPageIndex++;await renderMembers();};
   $('newMemberBtn').onclick=()=>openRegistrationModal();$('bulkImportBtn').onclick=()=>openCsvImportModal();$('customFieldsBtn').onclick=()=>openCustomFieldsModal();$('numberSettingsBtn').onclick=()=>openNumberSettingsModal();$('exportMembersBtn').onclick=()=>exportMembersCsv();
-  $('registrationVerificationBtn').onclick =
-  renderPendingRegistrationApplications;
+;
   $('registrationVerificationBtn').onclick =
   renderPendingRegistrationApplications;
   $('selectCurrentPage').onchange=(e)=>{pageRows.forEach(m=>e.target.checked?selectedMemberIds.add(m.member_id):selectedMemberIds.delete(m.member_id));renderMembers();};
