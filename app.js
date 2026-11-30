@@ -170,6 +170,16 @@ if (window.GORACapitalModule?.handles(moduleName)) {
     });
     return;
   }
+ if (window.GORAAccountingModule?.handles(moduleName)) {
+  await window.GORAAccountingModule.render(moduleName, {
+    db,
+    organization,
+    authUser,
+    profile,
+    toast
+  });
+  return;
+ }
   renderFutureModule(moduleName);
 });
 
