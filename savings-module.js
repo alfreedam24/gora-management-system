@@ -407,12 +407,9 @@ function openAccountModal(ctx, memberId) {
       ctx.toast('Savings account opened successfully.');
 
       await render('Savings', {
-        ...ctx,
-        selectedMemberId: null
-      });
-
-    } catch (e) {
-      button.disabled = false;
+  ...ctx,
+  selectedMemberId: selected.id
+});
       button.textContent = 'Open account';
 
       ctx.toast(
@@ -625,14 +622,21 @@ if (ctx.selectedMemberId) {
       a => a.member_id === selected.id &&
            a.status === 'ACTIVE'
     );
-
-    if (existing) {
-      ctx.toast(
-        `${selected.full_name} already has an active savings account.`,
-        'error'
-      );
-    } else if (
-      selected.status === 'ACTIVE' &&
+if (existing) {
+  if (canPost(ctx)) {
+    transactionModal(ctx, existing.id, 'DEPOSIT');
+  } else {
+    ctx.toast(
+      'You do not have permission to post savings.',
+      'error'
+    );
+  }
+} else if (
+  selected.status === 'ACTIVE' &&
+  canPost(ctx)
+) {
+  openAccountModal(ctx, selected.id);
+}
       canPost(ctx)
     ) {
       openAccountModal(ctx, selected.id);
