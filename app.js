@@ -269,7 +269,138 @@ function parseCsv(text){const rows=[];let row=[],cell='',quoted=false;for(let i=
 function openCsvImportModal(){const body=`<div class="note-box">CSV import creates pending member records. The member-number sequence is assigned after approval. Include the columns <b>first_name</b> and <b>last_name</b>, or <b>business_name</b>. Phone, email, branch, chama and documents are optional. Include <b>savings_agreement_accepted</b> and <b>information_declaration_accepted</b> as TRUE only when the member has confirmed them.</div><form id="csvImportForm"><div class="form-field"><label>CSV file<input id="csvFile" type="file" accept=".csv,text/csv" required></label></div></form><div id="csvPreview" class="csv-preview"></div>`;openModal('Bulk borrower import','Import multiple members from an Excel-compatible CSV',body,`<button class="btn btn-neutral" id="cancelCsvImport">Cancel</button><button class="btn btn-primary" id="startCsvImport" disabled>Import members</button>`,true);$('cancelCsvImport').onclick=closeModal;$('csvFile').onchange=async(e)=>{const file=e.target.files[0];if(!file)return;const rows=parseCsv(await file.text());window.__goraCsvRows=rows;$('csvPreview').innerHTML=rows.length?`<div class="note-box">${rows.length} rows found. Preview of first 5:</div><pre>${esc(JSON.stringify(rows.slice(0,5),null,2))}</pre>`:'<p class="muted">No data rows found.</p>'; $('startCsvImport').disabled=!rows.length;};$('startCsvImport').onclick=async()=>{const rows=window.__goraCsvRows||[];if(!rows.length)return;const btn=$('startCsvImport');btn.disabled=true;let success=0,failed=0;const errors=[];for(let i=0;i<rows.length;i++){const r=rows[i];if(String(r.savings_agreement_accepted).toLowerCase()!=='true'||String(r.information_declaration_accepted).toLowerCase()!=='true'){failed++;errors.push(`Row ${i+2}: both declaration columns must be TRUE.`);continue;}const payload={...r,savings_agreement_accepted:true,information_declaration_accepted:true,custom_field_values:{}};try{if(r.custom_field_values)payload.custom_field_values=JSON.parse(r.custom_field_values);for(const key of ['branch_id','chama_group_id','loan_officer_id'])payload[key]=r[key]||null;const {error}=await db.rpc('register_member_v3',{_member_id:crypto.randomUUID(),_organization_id:organization.id,_payload:payload});if(error)throw error;success++;}catch(err){failed++;errors.push(`Row ${i+2}: ${err.message||'registration failed'}`);}}closeModal();toast(`CSV import complete: ${success} added, ${failed} failed.`,failed?'error':'success');if(errors.length)openModal('CSV import results','Some rows could not be imported',`<div class="warning-box">${errors.map(x=>`<div>${esc(x)}</div>`).join('')}</div>`,`<button class="btn btn-primary" id="closeImportResults">Close</button>`,true),$('closeImportResults').onclick=closeModal;membersPageIndex=0;await renderMembers();};}
 async function exportMembersCsv(){try{const all=[];let offset=0,total=Infinity;while(offset<total){const rows=await safeQuery(db.rpc('search_members_v2',{_organization_id:organization.id,_search:memberSearch||null,_member_status:memberStatusFilter,_branch_id:branchFilter==='ALL'?null:branchFilter,_last_loan_status:lastLoanFilter,_limit:100,_offset:offset}));if(!rows?.length)break;total=Number(rows[0].total_count||0);all.push(...rows);offset+=rows.length;}const cols=['member_number','first_name','last_name','business_name','full_name','phone','email','address','gender','date_of_birth','status','last_loan_status','custom_field_values'];const csv=[cols.join(','),...all.map(r=>cols.map(c=>csvCell(c==='custom_field_values'?JSON.stringify(r[c]||{}):r[c])).join(','))].join('\r\n');downloadText(`gora_members_${todayLocal()}.csv`,csv,'text/csv;charset=utf-8;');toast(`${all.length} member records exported.`);}catch(err){toast(err.message||'Export failed.','error');}}
 function csvCell(value){const s=String(value??'');return /[",\r\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}function downloadText(filename,text,type){const blob=new Blob(['\ufeff',text],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);}
-async function contactSelected(channel){const ids=[...selectedMemberIds];if(!ids.length){toast('Select at least one member first.','error');return;}const rows=await safeQuery(db.from('members').select('id,full_name,phone,email').eq('organization_id',organization.id).in('id',ids));if(channel==='email'){const addresses=rows.map(r=>r.email).filter(Boolean);if(!addresses.length){toast('Selected members have no email addresses.','error');return;}location.href=`mailto:?bcc=${encodeURIComponent(addresses.join(','))}&subject=${encodeURIComponent('GORA Savings & Credit Group')}`;}else{const phones=rows.map(r=>r.phone).filter(Boolean);if(!phones.length){toast('Selected members have no phone numbers.','error');return;}location.href=`sms:${phones.join(',')}`;}toast('Your device messaging composer was opened. Messages are not sent automatically.');}
+
+async function contactSelected(channel) {
+  const ids = [...selectedMemberIds];
+
+  if (!ids.length) {
+    toast('Select at least one member first.', 'error');
+    return;
+  }
+
+  try {
+    const rows = await safeQuery(
+      db.from('members')
+        .select('id,full_name,phone,email')
+        .eq('organization_id', organization.id)
+        .in('id', ids)
+    );
+
+    if (!rows?.length) {
+      toast('No selected member records were found.', 'error');
+      return;
+    }
+
+    if (channel === 'email') {
+      const addresses = rows
+        .map(m => m.email)
+        .filter(Boolean);
+
+      if (!addresses.length) {
+        toast('Selected members have no email addresses.', 'error');
+        return;
+      }
+
+      location.href =
+        `mailto:?bcc=${encodeURIComponent(addresses.join(','))}` +
+        `&subject=${encodeURIComponent('GORA Savings & Credit Group')}`;
+
+      return;
+    }
+
+    if (channel === 'sms') {
+      const phones = rows
+        .map(m => m.phone)
+        .filter(Boolean);
+
+      if (!phones.length) {
+        toast('Selected members have no phone numbers.', 'error');
+        return;
+      }
+
+      location.href = `sms:${phones.join(',')}`;
+      return;
+    }
+
+    if (channel === 'whatsapp') {
+      const csvRows = [
+        ['Member Name', 'Phone Number', 'WhatsApp Link']
+      ];
+
+      rows.forEach(member => {
+        const phone = String(member.phone || '')
+          .replace(/\D/g, '');
+
+        if (!phone) return;
+
+        // Kenya phone numbers: convert 07... or 01... to 254...
+        const internationalPhone =
+          phone.startsWith('0')
+            ? '254' + phone.slice(1)
+            : phone.startsWith('254')
+              ? phone
+              : phone;
+
+        const message =
+          `Hello ${member.full_name}, ` +
+          `this is GORA Savings & Credit Group.`;
+
+        const link =
+          `https://wa.me/${internationalPhone}` +
+          `?text=${encodeURIComponent(message)}`;
+
+        csvRows.push([
+          member.full_name || '',
+          member.phone || '',
+          link
+        ]);
+      });
+
+      if (csvRows.length === 1) {
+        toast('Selected members have no phone numbers.', 'error');
+        return;
+      }
+
+      const csv = csvRows
+        .map(row =>
+          row.map(value =>
+            `"${String(value).replace(/"/g, '""')}"`
+          ).join(',')
+        )
+        .join('\r\n');
+
+      const blob = new Blob(
+        [csv],
+        { type: 'text/csv;charset=utf-8;' }
+      );
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+
+      link.href = url;
+      link.download = 'GORA_Selected_Members_WhatsApp.csv';
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      URL.revokeObjectURL(url);
+
+      toast(
+        'WhatsApp contact links exported. Open the CSV and click a member link to message them.'
+      );
+
+      return;
+    }
+
+  } catch (err) {
+    toast(
+      err.message || 'Unable to contact selected members.',
+      'error'
+    );
+  }
+}
+
 async function openMemberProfile(memberId,tab='Overview'){
  currentProfileId=memberId;currentProfileTab=tab;
  openModal('Member profile','Loading member records…','<div class="loading-panel">Loading member profile, loans and savings…</div>','',true);
@@ -311,7 +442,7 @@ async function openMemberProfile(memberId,tab='Overview'){
 }
 function renderProfileModal(){const p=window.__goraMemberProfile;if(!p)return;const m=p.member;const activeRestrictions=p.restrictions.filter(r=>r.is_active&&r.starts_on<=todayLocal()&&(!r.expires_on||r.expires_on>=todayLocal()));const heroPhoto=p.signedDocs.member_photo?`<img src="${p.signedDocs.member_photo}" alt="Member photo">`:`<div class="profile-avatar">${esc(initials(m.full_name))}</div>`;const body=`<div class="profile-hero">${heroPhoto}<div><h2>${esc(m.business_name||m.full_name)}</h2><p>${esc(m.member_number||'Member number pending')} · ${esc(m.phone||'No phone number')}</p><div>${statusPill(m.status)} ${activeRestrictions.length?'<span class="pill restricted">RESTRICTED</span>':''}</div></div><div class="profile-hero-actions"><button class="btn btn-primary" id="profileAddLoan">＋ Add loan</button><button class="btn btn-teal" id="profileAddSavings">＋ Add savings</button></div></div><div class="profile-metrics"><div class="profile-metric"><span>Current loans</span><b>${number(p.currentLoans.length)}</b></div><div class="profile-metric"><span>Loan balance</span><b>${money(p.loanOutstanding)}</b></div><div class="profile-metric"><span>Savings balance</span><b>${money(p.savingsTotal)}</b></div><div class="profile-metric"><span>Paid amount</span><b>${money(p.installmentsPaid)}</b></div></div><div class="profile-tabs">${['Overview','Loans','Savings','Documents','Restrictions'].map(t=>`<button class="profile-tab ${currentProfileTab===t?'active':''}" data-profile-tab="${t}">${t}</button>`).join('')}</div><div id="profileTabContent">${profileTabContent(p,currentProfileTab)}</div>`;const footer=`${roleCanManage()&&m.status==='APPROVED'?(['VERIFIED_PAID','WAIVED'].includes(String(m.registration_fee_status||'').toUpperCase())?`<button class="btn btn-teal" id="activateMemberBtn">Activate member</button>`:`<button class="btn btn-neutral" disabled title="Verify or waive the registration fee first">Fee verification required</button>`):''}
 ${roleCanManage()?`<button class="btn btn-soft" id="registrationFeeBtn">Registration fee</button><button class="btn btn-soft" id="editMemberBtn">Edit details</button>`:''}
-${roleCanApprove()&&m.status==='PENDING'?`<button class="btn btn-teal" id="approveMemberBtn">Approve &amp; generate number</button><button class="btn btn-danger" id="rejectMemberBtn">Reject</button>`:''}${roleCanManage()?`<button class="btn btn-neutral" id="transferBranchBtn">Move branch</button><button class="btn btn-purple" id="restrictionBtn">Add restriction</button>`:''}<button class="btn btn-neutral" id="borrowerPanelBtn">Borrower control panel</button><button class="btn btn-neutral" id="closeProfileBtn">Close</button>`;openModal('Member profile',`${m.member_number||'Pending number'} · ${esc(m.full_name)}`,body,footer,true);document.querySelectorAll('[data-profile-tab]').forEach(b=>b.onclick=()=>{currentProfileTab=b.dataset.profileTab;renderProfileModal();});$('closeProfileBtn').onclick=closeModal;if($('editMemberBtn'))$('editMemberBtn').onclick=()=>openEditMemberModal(m.id);if($('registrationFeeBtn'))$('registrationFeeBtn').onclick=()=>openRegistrationFeeModal(m.id);$('profileAddLoan').onclick=()=>{closeModal();navigateFutureWithMember('Loan Applications',m.id);};$('profileAddSavings').onclick=()=>{closeModal();navigateFutureWithMember('Savings',m.id);};$('borrowerPanelBtn').onclick=()=>openBorrowerPanel(m.id);if($('approveMemberBtn'))$('approveMemberBtn').onclick=()=>approveMember(m.id);if($('activateMemberBtn'))$('activateMemberBtn').onclick=()=>activateMember(m.id);if($('rejectMemberBtn'))$('rejectMemberBtn').onclick=()=>rejectMember(m.id);if($('transferBranchBtn'))$('transferBranchBtn').onclick=()=>openBranchTransfer(m.id);if($('restrictionBtn'))$('restrictionBtn').onclick=()=>openRestrictionModal(m.id);if(currentProfileTab==='Documents'){const input=$('memberAdditionalFiles');if(input)input.onchange=async()=>{const files=[...(input.files||[])];let failed=0;for(const file of files){try{await saveGeneralMemberDocument(m.id,file,$('memberDocumentType').value||'OTHER');}catch(err){failed++;toast(err.message||'File upload failed.','error');}}await openMemberProfile(m.id,'Documents');if(!failed)toast(`${files.length} file(s) uploaded.`);};}}function profileTabContent(p,tab){const m=p.member;if(tab==='Overview'){const details=[['First name',m.first_name],['Last name',m.last_name],['Business name',m.business_name],['Title',m.title],['Email',m.email],['Mobile',m.phone],['National ID',m.national_id],['Date of birth',m.date_of_birth],['Gender',m.gender],['Address',m.address],['County',m.county],['Town',m.town],['Estate',m.estate],['Occupation',m.occupation],['Income source',m.income_source],['Branch',p.branch?.branch_name||m.branch_id],['Chama',p.chama?.group_name||m.chama_group_id],['Loan officer',p.officer?.full_name],['Next of kin',m.next_of_kin_name],['Relationship',m.next_of_kin_relationship],['Next-of-kin phone',m.next_of_kin_phone],['Registered',m.registration_date],['Registration fee',m.registration_fee_status]];return `<div class="detail-grid">${details.map(([l,v])=>`<div class="detail-item"><span>${esc(l)}</span><b>${esc(v||'—')}</b></div>`).join('')}</div><div class="profile-subhead">Custom member information</div>${Object.keys(m.custom_field_values||{}).length?`<div class="detail-grid">${Object.entries(m.custom_field_values).map(([k,v])=>`<div class="detail-item"><span>${esc(customFields.find(f=>f.field_key===k)?.label||k)}</span><b>${esc(typeof v==='object'?JSON.stringify(v):v)}</b></div>`).join('')}</div>`:'<p class="muted">No custom field values saved.</p>'}<div class="profile-subhead">Contact member</div><div class="message-actions">${m.phone?`<a class="btn btn-soft" href="sms:${esc(m.phone)}">SMS</a><a class="btn btn-teal" target="_blank" rel="noopener" href="${esc(whatsappUrl(m.phone))}">WhatsApp</a>`:''}${m.email?`<a class="btn btn-purple" href="mailto:${esc(m.email)}">Email</a>`:''}</div><div class="note-box">Branch transfer changes the member's current branch. Existing loans and transactions retain their original branch history.</div>`;}if(tab==='Loans'){return `<div class="profile-subhead">Loan accounts</div>${p.loans.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Loan number</th><th>Principal</th><th>Total repayment</th><th>Status</th><th>Disbursed</th></tr></thead><tbody>${p.loans.map(l=>`<tr><td>${esc(l.loan_account_number)}</td><td>${money(l.principal_amount)}</td><td>${money(l.total_repayment)}</td><td>${statusPill(l.status)}</td><td>${esc(l.disbursed_on||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No loan accounts recorded for this member.</div>'}<div class="profile-subhead">Installments &amp; balances</div>${p.schedules.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Loan</th><th>Installment</th><th>Due date</th><th>Due</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody>${p.schedules.map(s=>`<tr><td>${esc(p.loans.find(l=>l.id===s.loan_account_id)?.loan_account_number||'—')}</td><td>${s.installment_number}</td><td>${esc(s.due_date)}</td><td>${money(s.total_due)}</td><td>${money(s.amount_paid)}</td><td>${money(s.amount_outstanding)}</td><td>${statusPill(s.payment_status)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No repayment schedule is recorded yet.</div>'}`;}if(tab==='Savings'){return `<div class="profile-metrics"><div class="profile-metric"><span>Posted savings balance</span><b>${money(p.savingsTotal)}</b></div><div class="profile-metric"><span>Total posted deposits</span><b>${money(p.postedDeposits)}</b></div><div class="profile-metric"><span>Savings accounts</span><b>${number(p.accounts.length)}</b></div><div class="profile-metric"><span>Shares paid</span><b>Not tracked yet</b></div></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Account number</th><th>Status</th><th>Posted balance</th><th>Opened</th></tr></thead><tbody>${p.accounts.length?p.accounts.map(a=>`<tr><td>${esc(a.account_number)}</td><td>${statusPill(a.status)}</td><td>${money(p.balances.find(b=>b.savings_account_id===a.id)?.posted_balance||0)}</td><td>${esc(String(a.opened_at||'').slice(0,10))}</td></tr>`).join(''):'<tr><td colspan="4"><div class="empty-state">No savings accounts found.</div></td></tr>'}</tbody></table></div><div class="note-box">Shares paid are not displayed as a financial figure because the current database has no separate share ledger. The Shares feature will be added with the Savings module; we will not treat ordinary savings deposits as shares.</div>`;}if(tab==='Documents'){const docs=[['Member photo','member_photo'],['ID front','id_front'],['ID back','id_back'],['Next-of-kin photo','kin_photo']];return `<div class="doc-grid">${docs.map(([label,key])=>`<div class="doc-card">${p.signedDocs[key]?`<img src="${p.signedDocs[key]}" alt="${esc(label)}"><a href="${p.signedDocs[key]}" target="_blank" rel="noopener">View securely</a>`:'<div class="empty-state">Not uploaded</div>'}<b>${esc(label)}</b></div>`).join('')}</div><div class="profile-subhead">Supporting files</div><div class="form-grid"><div class="form-field"><label>Document type<select id="memberDocumentType"><option value="OTHER">Other</option><option value="PROOF_OF_ADDRESS">Proof of address</option><option value="INCOME_PROOF">Proof of income</option><option value="BUSINESS_DOCUMENT">Business document</option><option value="CONSENT">Consent / agreement</option></select></label></div><div class="form-field"><label>Upload files<input id="memberAdditionalFiles" type="file" class="file-input" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,image/jpeg,image/png,image/webp"></label><small class="small-note">PDF, Word, Excel, text or image · max 10 MB each</small></div></div>${p.otherDocs.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>File</th><th>Type</th><th>Uploaded</th><th>Size</th><th>Open</th></tr></thead><tbody>${p.otherDocs.map(d=>`<tr><td>${esc(d.original_filename)}</td><td>${esc(d.document_type.replaceAll('_',' '))}</td><td>${esc(String(d.created_at||'').slice(0,10))}</td><td>${number(Math.ceil(d.file_size/1024))} KB</td><td>${d.signedUrl?`<a href="${d.signedUrl}" target="_blank" rel="noopener">Open</a>`:'—'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No supporting files uploaded.</div>'}<p class="small-note">Private document links expire after a short period.</p>`;}return `<div class="profile-subhead">Borrower restrictions</div>${p.restrictions.length?p.restrictions.map(r=>`<div class="restriction-item"><div><b>${esc(r.restriction_type.replaceAll('_',' '))} ${!r.is_active?statusPill('INACTIVE'):r.starts_on>todayLocal()?statusPill('PENDING'):statusPill('ACTIVE')}</b><small>${esc(r.reason)} · Start ${esc(r.starts_on)} ${r.expires_on?`· Ends ${esc(r.expires_on)}`:'· No expiry'}</small></div>${r.is_active&&roleCanManage()?`<button class="icon-btn remove-restriction" data-id="${r.id}">Remove</button>`:''}</div>`).join(''):'<p class="muted">No restrictions recorded.</p>'}`;}
+${roleCanApprove()&&m.status==='PENDING'?`<button class="btn btn-teal" id="approveMemberBtn">Approve &amp; generate number</button><button class="btn btn-danger" id="rejectMemberBtn">Reject</button>`:''}${roleCanManage()?`<button class="btn btn-neutral" id="transferBranchBtn">Move branch</button><button class="btn btn-purple" id="restrictionBtn">Add restriction</button>`:''}<button class="btn btn-neutral" id="closeProfileBtn">Close</button>`;openModal('Member profile',`${m.member_number||'Pending number'} · ${esc(m.full_name)}`,body,footer,true);document.querySelectorAll('[data-profile-tab]').forEach(b=>b.onclick=()=>{currentProfileTab=b.dataset.profileTab;renderProfileModal();});$('closeProfileBtn').onclick=closeModal;if($('editMemberBtn'))$('editMemberBtn').onclick=()=>openEditMemberModal(m.id);if($('registrationFeeBtn'))$('registrationFeeBtn').onclick=()=>openRegistrationFeeModal(m.id);$('profileAddLoan').onclick=()=>{closeModal();navigateFutureWithMember('Loan Applications',m.id);};$('profileAddSavings').onclick=()=>{closeModal();navigateFutureWithMember('Savings',m.id);};if($('approveMemberBtn'))$('approveMemberBtn').onclick=()=>approveMember(m.id);if($('activateMemberBtn'))$('activateMemberBtn').onclick=()=>activateMember(m.id);if($('rejectMemberBtn'))$('rejectMemberBtn').onclick=()=>rejectMember(m.id);if($('transferBranchBtn'))$('transferBranchBtn').onclick=()=>openBranchTransfer(m.id);if($('restrictionBtn'))$('restrictionBtn').onclick=()=>openRestrictionModal(m.id);if(currentProfileTab==='Documents'){const input=$('memberAdditionalFiles');if(input)input.onchange=async()=>{const files=[...(input.files||[])];let failed=0;for(const file of files){try{await saveGeneralMemberDocument(m.id,file,$('memberDocumentType').value||'OTHER');}catch(err){failed++;toast(err.message||'File upload failed.','error');}}await openMemberProfile(m.id,'Documents');if(!failed)toast(`${files.length} file(s) uploaded.`);};}}function profileTabContent(p,tab){const m=p.member;if(tab==='Overview'){const details=[['First name',m.first_name],['Last name',m.last_name],['Business name',m.business_name],['Title',m.title],['Email',m.email],['Mobile',m.phone],['National ID',m.national_id],['Date of birth',m.date_of_birth],['Gender',m.gender],['Address',m.address],['County',m.county],['Town',m.town],['Estate',m.estate],['Occupation',m.occupation],['Income source',m.income_source],['Branch',p.branch?.branch_name||m.branch_id],['Chama',p.chama?.group_name||m.chama_group_id],['Loan officer',p.officer?.full_name],['Next of kin',m.next_of_kin_name],['Relationship',m.next_of_kin_relationship],['Next-of-kin phone',m.next_of_kin_phone],['Registered',m.registration_date],['Registration fee',m.registration_fee_status]];return `<div class="detail-grid">${details.map(([l,v])=>`<div class="detail-item"><span>${esc(l)}</span><b>${esc(v||'—')}</b></div>`).join('')}</div><div class="profile-subhead">Custom member information</div>${Object.keys(m.custom_field_values||{}).length?`<div class="detail-grid">${Object.entries(m.custom_field_values).map(([k,v])=>`<div class="detail-item"><span>${esc(customFields.find(f=>f.field_key===k)?.label||k)}</span><b>${esc(typeof v==='object'?JSON.stringify(v):v)}</b></div>`).join('')}</div>`:'<p class="muted">No custom field values saved.</p>'}<div class="profile-subhead">Contact member</div><div class="message-actions">${m.phone?`<a class="btn btn-soft" href="sms:${esc(m.phone)}">SMS</a><a class="btn btn-teal" target="_blank" rel="noopener" href="${esc(whatsappUrl(m.phone))}">WhatsApp</a>`:''}${m.email?`<a class="btn btn-purple" href="mailto:${esc(m.email)}">Email</a>`:''}</div><div class="note-box">Branch transfer changes the member's current branch. Existing loans and transactions retain their original branch history.</div>`;}if(tab==='Loans'){return `<div class="profile-subhead">Loan accounts</div>${p.loans.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Loan number</th><th>Principal</th><th>Total repayment</th><th>Status</th><th>Disbursed</th></tr></thead><tbody>${p.loans.map(l=>`<tr><td>${esc(l.loan_account_number)}</td><td>${money(l.principal_amount)}</td><td>${money(l.total_repayment)}</td><td>${statusPill(l.status)}</td><td>${esc(l.disbursed_on||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No loan accounts recorded for this member.</div>'}<div class="profile-subhead">Installments &amp; balances</div>${p.schedules.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Loan</th><th>Installment</th><th>Due date</th><th>Due</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody>${p.schedules.map(s=>`<tr><td>${esc(p.loans.find(l=>l.id===s.loan_account_id)?.loan_account_number||'—')}</td><td>${s.installment_number}</td><td>${esc(s.due_date)}</td><td>${money(s.total_due)}</td><td>${money(s.amount_paid)}</td><td>${money(s.amount_outstanding)}</td><td>${statusPill(s.payment_status)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No repayment schedule is recorded yet.</div>'}`;}if(tab==='Savings'){return `<div class="profile-metrics"><div class="profile-metric"><span>Posted savings balance</span><b>${money(p.savingsTotal)}</b></div><div class="profile-metric"><span>Total posted deposits</span><b>${money(p.postedDeposits)}</b></div><div class="profile-metric"><span>Savings accounts</span><b>${number(p.accounts.length)}</b></div><div class="profile-metric"><span>Shares paid</span><b>Not tracked yet</b></div></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Account number</th><th>Status</th><th>Posted balance</th><th>Opened</th></tr></thead><tbody>${p.accounts.length?p.accounts.map(a=>`<tr><td>${esc(a.account_number)}</td><td>${statusPill(a.status)}</td><td>${money(p.balances.find(b=>b.savings_account_id===a.id)?.posted_balance||0)}</td><td>${esc(String(a.opened_at||'').slice(0,10))}</td></tr>`).join(''):'<tr><td colspan="4"><div class="empty-state">No savings accounts found.</div></td></tr>'}</tbody></table></div><div class="note-box">Shares paid are not displayed as a financial figure because the current database has no separate share ledger. The Shares feature will be added with the Savings module; we will not treat ordinary savings deposits as shares.</div>`;}if(tab==='Documents'){const docs=[['Member photo','member_photo'],['ID front','id_front'],['ID back','id_back'],['Next-of-kin photo','kin_photo']];return `<div class="doc-grid">${docs.map(([label,key])=>`<div class="doc-card">${p.signedDocs[key]?`<img src="${p.signedDocs[key]}" alt="${esc(label)}"><a href="${p.signedDocs[key]}" target="_blank" rel="noopener">View securely</a>`:'<div class="empty-state">Not uploaded</div>'}<b>${esc(label)}</b></div>`).join('')}</div><div class="profile-subhead">Supporting files</div><div class="form-grid"><div class="form-field"><label>Document type<select id="memberDocumentType"><option value="OTHER">Other</option><option value="PROOF_OF_ADDRESS">Proof of address</option><option value="INCOME_PROOF">Proof of income</option><option value="BUSINESS_DOCUMENT">Business document</option><option value="CONSENT">Consent / agreement</option></select></label></div><div class="form-field"><label>Upload files<input id="memberAdditionalFiles" type="file" class="file-input" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,image/jpeg,image/png,image/webp"></label><small class="small-note">PDF, Word, Excel, text or image · max 10 MB each</small></div></div>${p.otherDocs.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>File</th><th>Type</th><th>Uploaded</th><th>Size</th><th>Open</th></tr></thead><tbody>${p.otherDocs.map(d=>`<tr><td>${esc(d.original_filename)}</td><td>${esc(d.document_type.replaceAll('_',' '))}</td><td>${esc(String(d.created_at||'').slice(0,10))}</td><td>${number(Math.ceil(d.file_size/1024))} KB</td><td>${d.signedUrl?`<a href="${d.signedUrl}" target="_blank" rel="noopener">Open</a>`:'—'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No supporting files uploaded.</div>'}<p class="small-note">Private document links expire after a short period.</p>`;}return `<div class="profile-subhead">Borrower restrictions</div>${p.restrictions.length?p.restrictions.map(r=>`<div class="restriction-item"><div><b>${esc(r.restriction_type.replaceAll('_',' '))} ${!r.is_active?statusPill('INACTIVE'):r.starts_on>todayLocal()?statusPill('PENDING'):statusPill('ACTIVE')}</b><small>${esc(r.reason)} · Start ${esc(r.starts_on)} ${r.expires_on?`· Ends ${esc(r.expires_on)}`:'· No expiry'}</small></div>${r.is_active&&roleCanManage()?`<button class="icon-btn remove-restriction" data-id="${r.id}">Remove</button>`:''}</div>`).join(''):'<p class="muted">No restrictions recorded.</p>'}`;}
 function whatsappUrl(phone){let digits=String(phone||'').replace(/\D/g,'');if(digits.startsWith('0'))digits='254'+digits.slice(1);if(digits.startsWith('7')||digits.startsWith('1'))digits='254'+digits;return `https://wa.me/${digits}`;}
 
 async function navigateFutureWithMember(moduleName, memberId) {
@@ -356,8 +487,7 @@ async function navigateFutureWithMember(moduleName, memberId) {
     );
   }
 }
-
-function openBorrowerPanel(memberId){const m=window.__goraMemberProfile?.member;if(!m)return;openModal('Borrower control panel','Member self-service view',`<div class="profile-hero"><div class="profile-avatar">${esc(initials(m.full_name))}</div><div><h2>${esc(m.full_name)}</h2><p>${esc(m.member_number||'Member number pending')}</p></div></div><div class="note-box">The borrower control panel will allow the member to view their account and submit loan applications online. The portal login and application workflow are scheduled for the Loan Applications module.</div><button class="btn btn-primary" id="panelApplyLoan">Apply for loan</button>`,`<button class="btn btn-neutral" id="panelClose">Close</button>`,false);$('panelClose').onclick=closeModal;$('panelApplyLoan').onclick=()=>{closeModal();navigateFutureWithMember('Loan Applications',memberId);};}
+);};}
 async function approveMember(memberId){if(!roleCanApprove()){toast('Manager permission required.','error');return;}if(!confirm('Approve this member and generate their unique number?'))return;try{const {data,error}=await db.rpc('approve_member_v2',{_member_id:memberId});if(error)throw error;toast(`Member approved. Number: ${data}`);closeModal();await renderMembers();}catch(err){toast(err.message||'Approval failed.','error');}}async function activateMember(memberId){
   if(!roleCanManage()){
     toast('Manager permission required.','error');
