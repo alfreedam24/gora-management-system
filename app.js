@@ -829,7 +829,171 @@ if (window.GORASavingsModule?.handles(moduleName)) {
     );
   }
 }
+async function renderPendingRegistrationApplications() {
+  if (!roleCanManage()) {
+    toast('Manager permission required.', 'error');
+    return;
+  }
 
+  $('pageTitle').textContent = 'Registration Verification';
+  $('pageContent').innerHTML =
+    '<div class="loading-panel">Loading pending applications…</div>';
+
+  try {
+    const { data, error } = await db.rpc(
+      'gora_member_registration_pending_list'
+    );
+
+    if (error) throw error;
+
+    const rows = data || [];
+
+    $('pageContent').innerHTML = `
+      <div class="page-heading">
+        <div>
+          <h2>Registration payment verification</h2>
+          <p>Review payment details before creating the member record.</p>
+        </div>
+        <button class="btn btn-neutral" id="refreshRegistrationApplications">
+          Refresh
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>Awaiting verification (${rows.length})</h3>
+            <p>Verify each payment independently.</p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Applicant</th>
+                <th>Fee amount</th>
+                <th>Method</th>
+                <th>Reference</th>
+                <th>Payment date</th>
+                <th>Submitted</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(a => {
+                const p = a.payload || {};
+                const applicant =
+                  [p.first_name, p.last_name].filter(Boolean).join(' ')
+                  || p.business_name
+                  || 'Applicant';
+
+                return `
+                  <tr>
+                    <td>
+                      <b>${esc(applicant)}</b>
+                      <small>${esc(p.phone || '')}</small>
+                    </td>
+                    <td>${money(a.fee_amount)}</td>
+                    <td>${esc(a.payment_method)}</td>
+                    <td>${esc(a.reference_number || '—')}</td>
+                    <td>${esc(a.paid_on || '—')}</td>
+                    <td>${esc(String(a.created_at || '').slice(0, 10))}</td>
+                    <td>
+                      <button
+                        class="btn btn-primary verify-registration"
+                        data-id="${esc(a.id)}"
+                        data-action="approve">
+                        Verify
+                      </button>
+                      <button
+                        class="btn btn-danger verify-registration"
+                        data-id="${esc(a.id)}"
+                        data-action="reject">
+                        Reject
+                      </button>
+                    </td>
+                  </tr>
+                `;
+              }).join('') || `
+                <tr>
+                  <td colspan="7">
+                    <div class="empty-state">
+                      No applications are awaiting payment verification.
+                    </div>
+                  </td>
+                </tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    $('refreshRegistrationApplications').onclick =
+      renderPendingRegistrationApplications;
+
+    document.querySelectorAll('.verify-registration').forEach(button => {
+      button.onclick = async () => {
+        const applicationId = button.dataset.id;
+        const approve = button.dataset.action === 'approve';
+
+        if (approve && !confirm(
+          'Confirm that you have independently checked this payment?'
+        )) return;
+
+        let notes = '';
+
+        if (!approve) {
+          notes = prompt('Enter the reason for rejecting this payment:') || '';
+
+          if (notes.trim().length < 5) {
+            toast('Enter a rejection reason of at least 5 characters.', 'error');
+            return;
+          }
+        }
+
+        button.disabled = true;
+
+        try {
+          const { data: memberId, error: verifyError } = await db.rpc(
+            'gora_member_registration_verify',
+            {
+              _application_id: applicationId,
+              _approve: approve,
+              _notes: notes.trim() || null
+            }
+          );
+
+          if (verifyError) throw verifyError;
+
+          if (approve) {
+            toast('Payment verified. Member record created as PENDING.');
+          } else {
+            toast('Application and payment rejected.');
+          }
+
+          await renderPendingRegistrationApplications();
+
+          if (approve && memberId) {
+            toast('Next: open the member profile to approve the member.');
+          }
+        } catch (err) {
+          button.disabled = false;
+          toast(err.message || 'Verification failed.', 'error');
+        }
+      };
+    });
+
+  } catch (err) {
+    $('pageContent').innerHTML = `
+      <div class="warning-box">
+        <b>Applications could not be loaded.</b>
+        <p>${esc(err.message || 'Database request failed.')}</p>
+      </div>
+    `;
+  }
+}
 async function approveMember(memberId){if(!roleCanApprove()){toast('Manager permission required.','error');return;}if(!confirm('Approve this member and generate their unique number?'))return;try{const {data,error}=await db.rpc('approve_member_v2',{_member_id:memberId});if(error)throw error;toast(`Member approved. Number: ${data}`);closeModal();await renderMembers();}catch(err){toast(err.message||'Approval failed.','error');}}async function activateMember(memberId){
   if(!roleCanManage()){
     toast('Manager permission required.','error');
