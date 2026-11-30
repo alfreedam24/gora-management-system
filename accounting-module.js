@@ -317,7 +317,7 @@
 
   function renderIncome() {
     const rows = accounts.filter(a=>["income","expense"].includes(String(a.account_type).toLowerCase())).map(a=>{
-      const t=totalsForAccount(a.id,true);
+      const t=totalsForAccount(a.id,"range");
       return {a, amount:normalNet(a,t)};
     }).filter(x=>Math.abs(x.amount)>0.0001);
     const income=rows.filter(x=>x.a.account_type==="income");
