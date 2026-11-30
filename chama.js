@@ -294,22 +294,49 @@ async function loadChamaMetrics(group) {
     // Group-specific collections are displayed from the Chama collection register.
     let savingsNet = 0;
 
-    const loans = await safeQuery(db.from('loan_accounts')
-      .select('id,principal_amount,status,member_id,group_id,total_repayment')
-      .eq('organization_id', organization.id).eq('group_id', group.id)) || [];
-    const loanIds = loans.map(l => l.id);
-    const repayments = loanIds.length ? await safeQuery(db.from('loan_repayments')
-      .select('id,loan_account_id,amount,status,payment_date').eq('organization_id', organization.id)
-      .in('loan_account_id', loanIds).eq('status', 'POSTED')) || [] : [];
-    const disbursed = loans.filter(l => !['CANCELLED','REJECTED','PENDING'].includes(l.status))
-      .reduce((s,l) => s + Number(l.principal_amount || 0), 0);
-    const repaid = repayments.reduce((s,r) => s + Number(r.amount || 0), 0);
-    const repaymentIds = repayments.map(r => r.id);
-    const allocations = repaymentIds.length ? await safeQuery(db.from('loan_repayment_allocations')
-      .select('repayment_id,principal_amount').eq('organization_id', organization.id)
-      .in('repayment_id', repaymentIds)) || [] : [];
-    const principalPaid = allocations.reduce((s,a) => s + Number(a.principal_amount || 0), 0);
-    const outstanding = Math.max(0, disbursed - principalPaid);
+    const loans = await safeQuery(
+      db.from('gora2_loan_accounts')
+        .select('id,principal_amount,status,member_id,group_id')
+        .eq('organization_id',organization.id)
+        .eq('group_id',group.id)
+    ) || [];
+
+    const loanIds=loans.map(l=>l.id);
+
+    const repayments=loanIds.length
+      ? await safeQuery(
+          db.from('gora2_loan_repayments')
+            .select('id,loan_account_id,amount,status,payment_date')
+            .eq('organization_id',organization.id)
+            .in('loan_account_id',loanIds)
+            .eq('status','POSTED')
+        ) || []
+      : [];
+
+    const disbursed=loans.reduce(
+      (sum,l)=>sum+Number(l.principal_amount||0),0
+    );
+
+    const repaid=repayments.reduce(
+      (sum,r)=>sum+Number(r.amount||0),0
+    );
+
+    const repaymentIds=repayments.map(r=>r.id);
+
+    const allocations=repaymentIds.length
+      ? await safeQuery(
+          db.from('gora2_loan_allocations')
+            .select('repayment_id,principal_amount')
+            .eq('organization_id',organization.id)
+            .in('repayment_id',repaymentIds)
+        ) || []
+      : [];
+
+    const principalPaid=allocations.reduce(
+      (sum,a)=>sum+Number(a.principal_amount||0),0
+    );
+
+    const outstanding=Math.max(0,disbursed-principalPaid);
 
     const weekStart = chamaWeekStart(new Date());
     const weekEnd = chamaWeekEnd(weekStart);
