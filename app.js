@@ -890,8 +890,32 @@ function renderProfileModal(){const p=window.__goraMemberProfile;if(!p)return;co
   'Restrictions'
 ].map(t=>`<button class="profile-tab ${currentProfileTab===t?'active':''}" data-profile-tab="${t}">${t}</button>`).join('')}</div><div id="profileTabContent">${profileTabContent(p,currentProfileTab)}</div>`;const footer=`${roleCanManage()&&m.status==='APPROVED'?(['VERIFIED_PAID','WAIVED'].includes(String(m.registration_fee_status||'').toUpperCase())?`<button class="btn btn-teal" id="activateMemberBtn">Activate member</button>`:`<button class="btn btn-neutral" disabled title="Verify or waive the registration fee first">Fee verification required</button>`):''}
 ${roleCanManage()?`<button class="btn btn-soft" id="registrationFeeBtn">Registration fee</button><button class="btn btn-soft" id="editMemberBtn">Edit details</button>`:''}
-${roleCanApprove()&&m.status==='PENDING'?`<button class="btn btn-teal" id="approveMemberBtn">Approve &amp; generate number</button><button class="btn btn-danger" id="rejectMemberBtn">Reject</button>`:''}${roleCanManage()?`<button class="btn btn-neutral" id="transferBranchBtn">Move branch</button><button class="btn btn-purple" id="restrictionBtn">Add restriction</button>`:''}<button class="btn btn-neutral" id="closeProfileBtn">Close</button>`;openModal('Member profile',`${m.member_number||'Pending number'} · ${esc(m.full_name)}`,body,footer,true);document.querySelectorAll('[data-profile-tab]').forEach(b=>b.onclick=()=>{currentProfileTab=b.dataset.profileTab;renderProfileModal();});$('closeProfileBtn').onclick=closeModal;if($('editMemberBtn'))$('editMemberBtn').onclick=()=>openEditMemberModal(m.id);if($('registrationFeeBtn'))$('registrationFeeBtn').onclick=()=>openRegistrationFeeModal(m.id);$('profileAddLoan').onclick=()=>{closeModal();navigateFutureWithMember('Loan Applications',m.id);};$('profileAddSavings').onclick=()=>{closeModal();navigateFutureWithMember('Savings',m.id);};closeModal();
- navigateFutureWithMember('Repayments',m.id);
+${roleCanApprove()&&m.status==='PENDING'?`<button class="btn btn-teal" id="approveMemberBtn">Approve &amp; generate number</button><button class="btn btn-danger" id="rejectMemberBtn">Reject</button>`:''}${roleCanManage()?`<button class="btn btn-neutral" id="transferBranchBtn">Move branch</button><button class="btn btn-purple" id="restrictionBtn">Add restriction</button>`:''}<button class="btn btn-neutral" id="closeProfileBtn">Close</button>`;openModal('Member profile',`${m.member_number||'Pending number'} · ${esc(m.full_name)}`,body,footer,true);document.querySelectorAll('[data-profile-tab]').forEach(b=>b.onclick=()=>{currentProfileTab=b.dataset.profileTab;renderProfileModal();});$('closeProfileBtn').onclick=closeModal;if($('editMemberBtn'))$('editMemberBtn').onclick=()=>openEditMemberModal(m.id);if($('registrationFeeBtn'))$('registrationFeeBtn').onclick=()=>openRegistrationFeeModal(m.id);$('profileAddLoan').onclick=()=>{closeModal();navigateFutureWithMember('Loan Applications',m.id);};const addLoanBtn = $('profileAddLoan');
+if (addLoanBtn) {
+  addLoanBtn.onclick = () => {
+    closeModal();
+    navigateFutureWithMember('Loan Applications', m.id);
+  };
+}
+
+const addSavingsBtn = $('profileAddSavings');
+if (addSavingsBtn) {
+  addSavingsBtn.onclick = () => {
+    closeModal();
+    navigateFutureWithMember('Savings', m.id);
+  };
+}
+
+const repaymentBtn = $('profileRepayment');
+if (repaymentBtn) {
+  repaymentBtn.onclick = () => {
+    closeModal();
+    navigateFutureWithMember('Repayments', m.id, {
+      openRepaymentForMember: true
+    });
+  };
+}
+ 
  
 };;if($('approveMemberBtn'))$('approveMemberBtn').onclick=()=>approveMember(m.id);if($('activateMemberBtn'))$('activateMemberBtn').onclick=()=>activateMember(m.id);if($('rejectMemberBtn'))$('rejectMemberBtn').onclick=()=>rejectMember(m.id);if($('transferBranchBtn'))$('transferBranchBtn').onclick=()=>openBranchTransfer(m.id);if($('restrictionBtn'))$('restrictionBtn').onclick=()=>openRestrictionModal(m.id);if(currentProfileTab==='Documents'){const input=$('memberAdditionalFiles');if(input)input.onchange=async()=>{const files=[...(input.files||[])];let failed=0;for(const file of files){try{await saveGeneralMemberDocument(m.id,file,$('memberDocumentType').value||'OTHER');}catch(err){failed++;toast(err.message||'File upload failed.','error');}}await openMemberProfile(m.id,'Documents');if (tab === 'Financial history') {
   const rows = p.financialHistory || [];
@@ -970,7 +994,15 @@ if (window.GORASavingsModule?.handles(moduleName)) {
     profile,
     toast,
     selectedMemberId: memberId
-  });
+  });await window.GORASavingsModule.render(moduleName, {
+  db,
+  organization,
+  authUser,
+  profile,
+  toast,
+  ...extraContext,
+  selectedMemberId: memberId
+});
 
   return;
 }
@@ -983,7 +1015,16 @@ if (window.GORASavingsModule?.handles(moduleName)) {
       branches,
       toast,
       selectedBorrowerId: memberId
-    });
+    });await window.GORALoanModule.render(moduleName, {
+  db,
+  organization,
+  authUser,
+  profile,
+  branches,
+  toast,
+  ...extraContext,
+  selectedBorrowerId: memberId
+});
 
     return;
   }
