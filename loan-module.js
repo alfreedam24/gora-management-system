@@ -324,7 +324,9 @@ async function drawTableCurrent(){
       function openNew(){
         if(activeView==="Loan Products")openProduct();
         else if(activeView==="Loan Applications"||activeView==="Assessment & Approval")openApplication();
-        else if(activeView==="Repayments")openRepayment();
+        else if(activeView==="Repayments") {
+ openRepayment(null,ctx.selectedBorrowerId||null);
+}
         else toast("Choose an application or loan account first.","error");
       }
 
