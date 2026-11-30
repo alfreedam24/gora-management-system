@@ -999,20 +999,20 @@ if (window.GORASavingsModule?.handles(moduleName)) {
 });
 
   return;
-}
-  if (window.GORALoanModule?.handles(moduleName)) {
-    await window.GORALoanModule.render(moduleName, {
-      db,
-      organization,
-      authUser,
-      profile,
-      branches,
-      toast,
-      selectedBorrowerId: memberId
-   
+}if (window.GORALoanModule?.handles(moduleName)) {
+  await window.GORALoanModule.render(moduleName, {
+    db,
+    organization,
+    authUser,
+    profile,
+    branches,
+    toast,
+    ...extraContext,
+    selectedBorrowerId: memberId
+  });
 
-    return;
-  }
+  return;
+}
 
  
   renderFutureModule(moduleName);
