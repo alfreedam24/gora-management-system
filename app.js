@@ -301,30 +301,142 @@ ${field('Payment method','registration_fee_payment_method','select','CASH',{requ
 ${field('Registration fee reference','registration_fee_reference','text','')}</div><div class="form-section"><h4>Next of kin</h4><p>Optional contact information.</p></div><div class="form-grid">${field('Next-of-kin full name','next_of_kin_name')}${field('Relationship','next_of_kin_relationship')}${field('Next-of-kin phone','next_of_kin_phone','tel')}</div><div class="form-section"><h4>Documents &amp; photos</h4><p>Documents are stored in a private GORA bucket.</p></div><div class="form-grid">${fileDocField('Borrower photo','member_photo')}${fileDocField('ID front','id_front')}${fileDocField('ID back','id_back')}${fileDocField('Next-of-kin photo','next_of_kin_photo')}</div><div class="form-section"><h4>Additional files</h4><p>Optional supporting documents (PDF, Word, Excel, text or image) · max 10 MB each.</p></div><div class="form-field full-span"><label>Attach files<input class="file-input" type="file" name="other_files" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,image/jpeg,image/png,image/webp"></label></div>${customFields.length?`<div class="form-section"><h4>Custom fields</h4><p>Fields configured by GORA management.</p></div><div class="form-grid">${customFields.map(f=>customFieldInput(f)).join('')}</div>`:''}<div class="form-section"><h4>Member declarations</h4><p>Confirm these with the member before registration.</p></div><label class="check-row"><input type="checkbox" name="savings_agreement_accepted" required> Member has accepted the savings agreement.</label><label class="check-row"><input type="checkbox" name="information_declaration_accepted" required> Member confirms the information provided is correct.</label></form>`;
  openModal('Register new member','Create a borrower record in GORA 2.0',body,`<button class="btn btn-neutral" id="cancelRegistration">Cancel</button><button class="btn btn-primary" id="submitRegistration">Save member</button>`,true);
  $('cancelRegistration').onclick=closeModal;
- $('submitRegistration').onclick=async()=>{const form=$('memberRegistrationForm');if(!form.reportValidity())return;const data=getFormData(form);
-const feeAmount=Number(data.registration_fee_amount||400);
-const feePaidOn=data.registration_fee_paid_on||todayLocal();
-const feeMethod=data.registration_fee_payment_method||'CASH';
-const feeReference=data.registration_fee_reference||null;
-const first=safeName(data.first_name),last=safeName(data.last_name),business=safeName(data.business_name);if(!(first&&last)&&!business){toast('Enter first and last name, or a business name.','error');return;}const custom={};customFields.forEach(f=>{const el=form.elements[f.field_key]||form.elements[`custom_${f.field_key}`];if(f.field_type==='checkbox')custom[f.field_key]=!!el?.checked;else if(el&&el.value!=='')custom[f.field_key]=el.value;});const memberId=crypto.randomUUID();const payload={...data,custom_field_values:custom,savings_agreement_accepted:!!form.elements.savings_agreement_accepted.checked,information_declaration_accepted:!!form.elements.information_declaration_accepted.checked};delete payload.member_photo;delete payload.id_front;delete payload.id_back;delete payload.next_of_kin_photo;delete payload.other_files;payload.branch_id=payload.branch_id||null;payload.chama_group_id=payload.chama_group_id||null;payload.loan_officer_id=payload.loan_officer_id||null;try{$('submitRegistration').disabled=true;$('submitRegistration').textContent='Saving…';const files=[['member_photo','member-photo'],['id_front','id-front'],['id_back','id-back'],['next_of_kin_photo','next-of-kin-photo']];for(const [inputName,base] of files){const file=form.elements[inputName].files?.[0];if(file){const path=await uploadMemberDocument(memberId,base,file);const fieldName={member_photo:'member_photo_path',id_front:'national_id_front_path',id_back:'national_id_back_path',next_of_kin_photo:'next_of_kin_photo_path'}[inputName];payload[fieldName]=path;}}const {error}=await db.rpc('register_member_v3',{_member_id:memberId,_organization_id:organization.id,_payload:payload});
-if(error)throw error;
+$('submitRegistration').onclick = async () => {
+  const form = $('memberRegistrationForm');
 
-const {error:feeError}=await db.rpc('gora_member_registration_fee_record',{
-  _member_id:memberId,
-  _amount:feeAmount,
-  _payment_method:feeMethod,
-  _reference_number:feeReference,
-  _paid_on:feePaidOn,
-  _notes:'Registration fee paid during member registration'
-});
+  if (!form.reportValidity()) return;
 
-if(feeError){
-  closeModal();
-  membersPageIndex=0;
-  await renderMembers();
-  toast('Member registered, but fee recording failed. Record the fee from the member profile.','error');
-  return;
-}
+  const data = getFormData(form);
+
+  const feeAmount = Number(data.registration_fee_amount);
+  const feePaidOn = data.registration_fee_paid_on || todayLocal();
+  const feeMethod = data.registration_fee_payment_method || 'CASH';
+  const feeReference = (data.registration_fee_reference || '').trim();
+
+  if (!Number.isFinite(feeAmount) || feeAmount <= 0) {
+    toast('Enter a valid registration fee greater than zero.', 'error');
+    return;
+  }
+
+  if (
+    ['MPESA', 'BANK'].includes(feeMethod) &&
+    !feeReference
+  ) {
+    toast('Enter the M-Pesa or bank payment reference.', 'error');
+    return;
+  }
+
+  const first = safeName(data.first_name);
+  const last = safeName(data.last_name);
+  const business = safeName(data.business_name);
+
+  if (!(first && last) && !business) {
+    toast('Enter first and last name, or a business name.', 'error');
+    return;
+  }
+
+  const custom = {};
+
+  customFields.forEach(f => {
+    const el =
+      form.elements[f.field_key] ||
+      form.elements[`custom_${f.field_key}`];
+
+    if (f.field_type === 'checkbox') {
+      custom[f.field_key] = !!el?.checked;
+    } else if (el && el.value !== '') {
+      custom[f.field_key] = el.value;
+    }
+  });
+
+  const memberId = crypto.randomUUID();
+  const applicationId = crypto.randomUUID();
+
+  const payload = {
+    ...data,
+    registration_fee_amount: feeAmount,
+    registration_fee_reference: feeReference || null,
+    custom_field_values: custom,
+    savings_agreement_accepted:
+      !!form.elements.savings_agreement_accepted.checked,
+    information_declaration_accepted:
+      !!form.elements.information_declaration_accepted.checked
+  };
+
+  delete payload.member_photo;
+  delete payload.id_front;
+  delete payload.id_back;
+  delete payload.next_of_kin_photo;
+  delete payload.other_files;
+
+  payload.branch_id = payload.branch_id || null;
+  payload.chama_group_id = payload.chama_group_id || null;
+  payload.loan_officer_id = payload.loan_officer_id || null;
+
+  try {
+    $('submitRegistration').disabled = true;
+    $('submitRegistration').textContent = 'Submitting application…';
+
+    const files = [
+      ['member_photo', 'member-photo'],
+      ['id_front', 'id-front'],
+      ['id_back', 'id-back'],
+      ['next_of_kin_photo', 'next-of-kin-photo']
+    ];
+
+    for (const [inputName, base] of files) {
+      const file = form.elements[inputName].files?.[0];
+
+      if (file) {
+        const path = await uploadMemberDocument(memberId, base, file);
+
+        const fieldName = {
+          member_photo: 'member_photo_path',
+          id_front: 'national_id_front_path',
+          id_back: 'national_id_back_path',
+          next_of_kin_photo: 'next_of_kin_photo_path'
+        }[inputName];
+
+        payload[fieldName] = path;
+      }
+    }
+
+    const { data: application, error } = await db.rpc(
+      'gora_member_registration_submit',
+      {
+        _application_id: applicationId,
+        _proposed_member_id: memberId,
+        _organization_id: organization.id,
+        _payload: payload,
+        _fee_amount: feeAmount,
+        _payment_method: feeMethod,
+        _reference_number: feeReference || null,
+        _paid_on: feePaidOn,
+        _notes: 'Member registration application'
+      }
+    );
+
+    if (error) throw error;
+
+    closeModal();
+    membersPageIndex = 0;
+    await renderMembers();
+
+    toast(
+      'Application submitted. Awaiting registration fee verification.',
+      'success'
+    );
+
+  } catch (err) {
+    $('submitRegistration').disabled = false;
+    $('submitRegistration').textContent = 'Save member';
+
+    toast(
+      err.message || 'Registration application failed.',
+      'error'
+    );
+  }
+};
 
 let extraFilesFailed=0;const extraFiles=[...(form.elements.other_files.files||[])];for(const file of extraFiles){try{await saveGeneralMemberDocument(memberId,file,'OTHER');}catch(docErr){extraFilesFailed++;}}closeModal();toast(extraFilesFailed?`Member registered; ${extraFilesFailed} supporting file(s) did not upload.`:'Member registered and ACTIVE. Registration fee is awaiting verification.' ,extraFilesFailed?'error':'success');membersPageIndex=0;await renderMembers();}catch(err){$('submitRegistration').disabled=false;$('submitRegistration').textContent='Save member';toast(err.message||'Member registration failed.','error');}};
 }
