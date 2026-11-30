@@ -264,7 +264,9 @@ async function renderMembers(){
    const branch=branches.find(b=>b.id===m.branch_id)?.branch_name||'—';
    return `<tr><td><input type="checkbox" class="member-select" data-id="${m.member_id}" ${checked} aria-label="Select ${esc(m.full_name)}"></td><td><div class="member-cell">${pagePhotoUrls[m.member_id]?`<img class="member-photo" src="${pagePhotoUrls[m.member_id]}" alt="">`:`<div class="member-photo">${esc(initials(m.full_name))}</div>`}<div><b>${esc(m.business_name||m.full_name)}</b><small>${esc(m.first_name&&m.last_name?m.first_name+' '+m.last_name:m.full_name)}</small></div></div></td><td><span class="member-number">${esc(m.member_number||'Pending number')}</span></td><td>${esc(m.phone||'—')}<small class="muted">${esc(m.email||'')}</small></td><td>${esc(branch)}</td><td>${statusPill(m.status)}</td><td>${statusPill(m.last_loan_status)}</td><td><button class="icon-btn open-member" data-id="${m.member_id}">View profile</button></td></tr>`;
   }).join('');
-  $('pageContent').innerHTML=`<div class="page-heading"><div><h2>Members registry</h2><p>Register, manage and review GORA members and borrowers.</p></div><div class="heading-actions"><button class="btn btn-soft" id="numberSettingsBtn">Member number format</button><button class="btn btn-purple" id="customFieldsBtn">Custom fields</button><button class="btn btn-teal" id="bulkImportBtn">Bulk CSV import</button><button class="btn btn-primary" id="newMemberBtn">＋ Add member</button></div></div>
+  $('pageContent').innerHTML=`<div class="page-heading"><div><h2>Members registry</h2><p>Register, manage and review GORA members and borrowers.</p></div><button class="btn btn-soft" id="registrationVerificationBtn">
+  Registration verification
+</button><div class="heading-actions"><button class="btn btn-soft" id="numberSettingsBtn">Member number format</button><button class="btn btn-purple" id="customFieldsBtn">Custom fields</button><button class="btn btn-teal" id="bulkImportBtn">Bulk CSV import</button><button class="btn btn-primary" id="newMemberBtn">＋ Add member</button></div></div>
   <div class="stats-grid">${statCard('All members',number(counts.all),'All member records','blue','♙')}${statCard('Pending approval',number(counts.pending),'Awaiting review','orange','◷')}${statCard('Approved',number(counts.approved),'Approved member records','purple','✓')}${statCard('Active restrictions',number(restrictedCount.length||0),'Current borrower restrictions','red','⚑')}</div>
   <div class="panel"><div class="panel-head"><div><h3>Member directory</h3><p>Search and filter records. Select members to export or contact.</p></div><div class="heading-actions"><button class="btn btn-neutral" id="exportMembersBtn">Export CSV</button><button class="btn btn-soft" id="emailSelectedBtn">Email selected</button><button class="btn btn-soft" id="smsSelectedBtn">SMS selected</button><button class="btn btn-soft" id="whatsappSelectedBtn">
   WhatsApp selected
@@ -278,6 +280,10 @@ async function renderMembers(){
   $('prevMemberPage').onclick=async()=>{membersPageIndex=Math.max(0,membersPageIndex-1);await renderMembers();};
   $('nextMemberPage').onclick=async()=>{membersPageIndex++;await renderMembers();};
   $('newMemberBtn').onclick=()=>openRegistrationModal();$('bulkImportBtn').onclick=()=>openCsvImportModal();$('customFieldsBtn').onclick=()=>openCustomFieldsModal();$('numberSettingsBtn').onclick=()=>openNumberSettingsModal();$('exportMembersBtn').onclick=()=>exportMembersCsv();
+  $('registrationVerificationBtn').onclick =
+  renderPendingRegistrationApplications;
+  $('registrationVerificationBtn').onclick =
+  renderPendingRegistrationApplications;
   $('selectCurrentPage').onchange=(e)=>{pageRows.forEach(m=>e.target.checked?selectedMemberIds.add(m.member_id):selectedMemberIds.delete(m.member_id));renderMembers();};
   document.querySelectorAll('.member-select').forEach(el=>el.onchange=()=>{el.checked?selectedMemberIds.add(el.dataset.id):selectedMemberIds.delete(el.dataset.id);});
   document.querySelectorAll('.open-member').forEach(el=>el.onclick=()=>openMemberProfile(el.dataset.id));
