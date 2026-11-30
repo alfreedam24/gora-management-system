@@ -301,27 +301,22 @@ ${field('Payment method','registration_fee_payment_method','select','CASH',{requ
 ${field('Registration fee reference','registration_fee_reference','text','')}</div><div class="form-section"><h4>Next of kin</h4><p>Optional contact information.</p></div><div class="form-grid">${field('Next-of-kin full name','next_of_kin_name')}${field('Relationship','next_of_kin_relationship')}${field('Next-of-kin phone','next_of_kin_phone','tel')}</div><div class="form-section"><h4>Documents &amp; photos</h4><p>Documents are stored in a private GORA bucket.</p></div><div class="form-grid">${fileDocField('Borrower photo','member_photo')}${fileDocField('ID front','id_front')}${fileDocField('ID back','id_back')}${fileDocField('Next-of-kin photo','next_of_kin_photo')}</div><div class="form-section"><h4>Additional files</h4><p>Optional supporting documents (PDF, Word, Excel, text or image) · max 10 MB each.</p></div><div class="form-field full-span"><label>Attach files<input class="file-input" type="file" name="other_files" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,image/jpeg,image/png,image/webp"></label></div>${customFields.length?`<div class="form-section"><h4>Custom fields</h4><p>Fields configured by GORA management.</p></div><div class="form-grid">${customFields.map(f=>customFieldInput(f)).join('')}</div>`:''}<div class="form-section"><h4>Member declarations</h4><p>Confirm these with the member before registration.</p></div><label class="check-row"><input type="checkbox" name="savings_agreement_accepted" required> Member has accepted the savings agreement.</label><label class="check-row"><input type="checkbox" name="information_declaration_accepted" required> Member confirms the information provided is correct.</label></form>`;
  openModal('Register new member','Create a borrower record in GORA 2.0',body,`<button class="btn btn-neutral" id="cancelRegistration">Cancel</button><button class="btn btn-primary" id="submitRegistration">Save member</button>`,true);
  $('cancelRegistration').onclick=closeModal;
-$('submitRegistration').onclick = async () => {
+        $('submitRegistration').onclick = async () => {
   const form = $('memberRegistrationForm');
-
   if (!form.reportValidity()) return;
 
   const data = getFormData(form);
-
   const feeAmount = Number(data.registration_fee_amount);
   const feePaidOn = data.registration_fee_paid_on || todayLocal();
   const feeMethod = data.registration_fee_payment_method || 'CASH';
   const feeReference = (data.registration_fee_reference || '').trim();
 
   if (!Number.isFinite(feeAmount) || feeAmount <= 0) {
-    toast('Enter a valid registration fee greater than zero.', 'error');
+    toast('Enter a registration fee greater than zero.', 'error');
     return;
   }
 
-  if (
-    ['MPESA', 'BANK'].includes(feeMethod) &&
-    !feeReference
-  ) {
+  if (['MPESA', 'BANK'].includes(feeMethod) && !feeReference) {
     toast('Enter the M-Pesa or bank payment reference.', 'error');
     return;
   }
@@ -336,10 +331,8 @@ $('submitRegistration').onclick = async () => {
   }
 
   const custom = {};
-
   customFields.forEach(f => {
-    const el =
-      form.elements[f.field_key] ||
+    const el = form.elements[f.field_key] ||
       form.elements[`custom_${f.field_key}`];
 
     if (f.field_type === 'checkbox') {
@@ -351,6 +344,7 @@ $('submitRegistration').onclick = async () => {
 
   const memberId = crypto.randomUUID();
   const applicationId = crypto.randomUUID();
+  const uploadedPaths = [];
 
   const payload = {
     ...data,
@@ -374,34 +368,83 @@ $('submitRegistration').onclick = async () => {
   payload.loan_officer_id = payload.loan_officer_id || null;
 
   try {
-    $('submitRegistration').disabled = true;
-    $('submitRegistration').textContent = 'Submitting application…';
+    const button = $('submitRegistration');
+    button.disabled = true;
+    button.textContent = 'Submitting application…';
 
-    const files = [
-      ['member_photo', 'member-photo'],
-      ['id_front', 'id-front'],
-      ['id_back', 'id-back'],
-      ['next_of_kin_photo', 'next-of-kin-photo']
+    // Upload the four core image documents.
+    const coreFiles = [
+      ['member_photo', 'member-photo', 'member_photo_path'],
+      ['id_front', 'id-front', 'national_id_front_path'],
+      ['id_back', 'id-back', 'national_id_back_path'],
+      ['next_of_kin_photo', 'next-of-kin-photo', 'next_of_kin_photo_path']
     ];
 
-    for (const [inputName, base] of files) {
-      const file = form.elements[inputName].files?.[0];
+    for (const [inputName, base, payloadField] of coreFiles) {
+      const file = form.elements[inputName]?.files?.[0];
+      if (!file) continue;
 
-      if (file) {
-        const path = await uploadMemberDocument(memberId, base, file);
-
-        const fieldName = {
-          member_photo: 'member_photo_path',
-          id_front: 'national_id_front_path',
-          id_back: 'national_id_back_path',
-          next_of_kin_photo: 'next_of_kin_photo_path'
-        }[inputName];
-
-        payload[fieldName] = path;
-      }
+      const path = await uploadMemberDocument(memberId, base, file);
+      uploadedPaths.push(path);
+      payload[payloadField] = path;
     }
 
-    const { data: application, error } = await db.rpc(
+    // Upload supporting documents to the proposed member folder.
+    // Their database metadata is saved by the verification RPC later.
+    const pendingDocuments = [];
+    const otherFiles = Array.from(form.elements.other_files?.files || []);
+
+    const allowedTypes = new Set([
+      'application/pdf',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.ms-excel',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'text/plain',
+      'image/jpeg',
+      'image/png',
+      'image/webp'
+    ]);
+
+    for (const file of otherFiles) {
+      if (file.size > 10 * 1024 * 1024) {
+        throw new Error(`${file.name} exceeds the 10 MB limit.`);
+      }
+
+      if (!allowedTypes.has(file.type)) {
+        throw new Error(`Unsupported file type: ${file.name}`);
+      }
+
+      const extension = (file.name.split('.').pop() || 'file')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '')
+        .slice(0, 8) || 'file';
+
+      const path =
+        `${organization.id}/${memberId}/attachment-${crypto.randomUUID()}.${extension}`;
+
+      const { error: uploadError } = await db.storage
+        .from('gora-member-documents')
+        .upload(path, file, {
+          upsert: false,
+          contentType: file.type
+        });
+
+      if (uploadError) throw uploadError;
+
+      uploadedPaths.push(path);
+
+      pendingDocuments.push({
+        original_filename: file.name,
+        storage_path: path,
+        mime_type: file.type,
+        file_size: file.size
+      });
+    }
+
+    payload.pending_documents = pendingDocuments;
+
+    const { error } = await db.rpc(
       'gora_member_registration_submit',
       {
         _application_id: applicationId,
@@ -428,18 +471,27 @@ $('submitRegistration').onclick = async () => {
     );
 
   } catch (err) {
-    $('submitRegistration').disabled = false;
-    $('submitRegistration').textContent = 'Save member';
+    // Remove uploaded files if the application could not be submitted.
+    if (uploadedPaths.length) {
+      try {
+        await db.storage
+          .from('gora-member-documents')
+          .remove(uploadedPaths);
+      } catch (cleanupError) {
+        console.warn('Uploaded-file cleanup needs review:', cleanupError);
+      }
+    }
 
-    toast(
-      err.message || 'Registration application failed.',
-      'error'
-    );
+    const button = $('submitRegistration');
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Save member';
+    }
+
+    toast(err.message || 'Registration application failed.', 'error');
   }
 };
 
-let extraFilesFailed=0;const extraFiles=[...(form.elements.other_files.files||[])];for(const file of extraFiles){try{await saveGeneralMemberDocument(memberId,file,'OTHER');}catch(docErr){extraFilesFailed++;}}closeModal();toast(extraFilesFailed?`Member registered; ${extraFilesFailed} supporting file(s) did not upload.`:'Member registered and ACTIVE. Registration fee is awaiting verification.' ,extraFilesFailed?'error':'success');membersPageIndex=0;await renderMembers();}catch(err){$('submitRegistration').disabled=false;$('submitRegistration').textContent='Save member';toast(err.message||'Member registration failed.','error');}};
-}
 async function uploadMemberDocument(memberId,base,file){if(file.size>5*1024*1024)throw new Error(`${file.name} is over the 5 MB limit.`);const mimeMap={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};const ext=mimeMap[file.type];if(!ext)throw new Error('Use a JPG, PNG or WebP image.');const path=`${organization.id}/${memberId}/${base}.${ext}`;const {error}=await db.storage.from('gora-member-documents').upload(path,file,{upsert:false,contentType:file.type});if(error)throw error;return path;}
 async function saveGeneralMemberDocument(memberId,file,documentType='OTHER'){
  if(file.size>10*1024*1024)throw new Error(`${file.name} is over the 10 MB limit.`);
