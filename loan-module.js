@@ -163,6 +163,17 @@
           read("chama_memberships","member_id,group_id,status","created_at")
         ]);
         await draw(moduleName);
+
+if (ctx.openRepaymentForMember && ctx.selectedBorrowerId) {
+  if (!isLoanStaff(ctx)) {
+    ctx.toast(
+      'You do not have permission to record loan repayments.',
+      'error'
+    );
+  } else {
+    openRepayment(null, ctx.selectedBorrowerId);
+  }
+}
       } catch(e) {
         root.innerHTML=`<div class="panel error"><b>Loan module could not load.</b><p>${esc(e.message)}</p><p>Check that the GORA 2.0 loan SQL migration has been applied and that your staff role has access.</p></div>`;
       }
@@ -724,7 +735,11 @@ function openDisburse(a) {
     (!borrowerId || a.member_id === borrowerId)
   );
 
-  const selected = account?.id || eligible[0]?.id;
+  const selected = eligible.some(
+  a => a.id === account?.id
+)
+  ? account.id
+  : eligible[0]?.id;
         const ed=document.getElementById("lm-editor");
         if(!eligible.length){ed.innerHTML='<div class="panel"><h3>Record repayment</h3><p>No open loan accounts are available for repayment.</p></div>';return;}
         ed.innerHTML=`<div class="panel"><h3>Record repayment</h3><form id="lm-repay-form" class="form-grid">
