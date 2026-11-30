@@ -716,9 +716,13 @@ function openDisburse(a) {
 }
 
 
-      function openRepayment(account=null){
-        const eligible=accounts.filter(a=>a.status==="OPEN");
-        const selected=account?.id||eligible[0]?.id;
+      function openRepayment(account = null, borrowerId = null) {
+  const eligible = accounts.filter(a =>
+    a.status === "OPEN" &&
+    (!borrowerId || a.member_id === borrowerId)
+  );
+
+  const selected = account?.id || eligible[0]?.id;
         const ed=document.getElementById("lm-editor");
         if(!eligible.length){ed.innerHTML='<div class="panel"><h3>Record repayment</h3><p>No open loan accounts are available for repayment.</p></div>';return;}
         ed.innerHTML=`<div class="panel"><h3>Record repayment</h3><form id="lm-repay-form" class="form-grid">
