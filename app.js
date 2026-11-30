@@ -107,6 +107,16 @@ $('navigation').addEventListener('click', async (e) => {
     await renderChamas();
     return;
   }
+ if (window.GORAIndividualBorrowersModule?.handles(moduleName)) {
+  await window.GORAIndividualBorrowersModule.render(moduleName, {
+    db,
+    organization,
+    authUser,
+    profile,
+    toast
+  });
+  return;
+ }
  if (window.GORASavingsModule?.handles(moduleName)) {
   await window.GORASavingsModule.render(moduleName, {
     db,
