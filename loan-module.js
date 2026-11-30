@@ -736,12 +736,24 @@ function openDisburse(a) {
   );
 
   const selected = eligible.some(
-  a => a.id === account?.id
-)
-  ? account.id
-  : eligible[0]?.id;
-        const ed=document.getElementById("lm-editor");
-        if(!eligible.length){ed.innerHTML='<div class="panel"><h3>Record repayment</h3><p>No open loan accounts are available for repayment.</p></div>';return;}
+    a => a.id === account?.id
+  )
+    ? account.id
+    : eligible[0]?.id;
+
+  const ed = document.getElementById("lm-editor");
+
+  if (!eligible.length) {
+    ed.innerHTML = `
+      <div class="panel">
+        <h3>Record repayment</h3>
+        <p>
+          No open loan accounts are available for this member.
+        </p>
+      </div>
+    `;
+    return;
+  }
         ed.innerHTML=`<div class="panel"><h3>Record repayment</h3><form id="lm-repay-form" class="form-grid">
           <label class="form-field">Loan account<select id="lm-account">${eligible.map(a=>`<option value="${a.id}" ${a.id===selected?"selected":""}>${esc(a.account_number)} · ${esc(borrowerName(a))}</option>`).join("")}</select></label>
           ${field("Payment date","paydate",dateToday(),"date","required")}
