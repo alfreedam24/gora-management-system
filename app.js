@@ -285,7 +285,30 @@ async function renderMembers(){
   renderPendingRegistrationApplications;
   $('selectCurrentPage').onchange=(e)=>{pageRows.forEach(m=>e.target.checked?selectedMemberIds.add(m.member_id):selectedMemberIds.delete(m.member_id));renderMembers();};
   document.querySelectorAll('.member-select').forEach(el=>el.onchange=()=>{el.checked?selectedMemberIds.add(el.dataset.id):selectedMemberIds.delete(el.dataset.id);});
-  document.querySelectorAll('.open-member').forEach(el=>el.onclick=()=>openMemberProfile(el.dataset.id));
+  $('pageContent').onclick = async (e) => {
+  const button = e.target.closest('.open-member');
+
+  if (!button) return;
+
+  e.preventDefault();
+
+  const memberId = button.dataset.id;
+
+  if (!memberId) {
+    toast('Member ID is missing.', 'error');
+    return;
+  }
+
+  try {
+    await openMemberProfile(memberId);
+  } catch (error) {
+    console.error('View member profile error:', error);
+    toast(
+      error.message || 'Unable to open member profile.',
+      'error'
+    );
+  }
+};
   $('emailSelectedBtn').onclick=()=>contactSelected('email');$('smsSelectedBtn').onclick=()=>contactSelected('sms');$('whatsappSelectedBtn').onclick = () =>
   contactSelected('whatsapp');
  }catch(err){$('pageContent').innerHTML=`<div class="warning-box"><b>Members could not be loaded.</b><br>${esc(err.message||'Database request failed')}<br><br>Check your staff role and the Supabase connection, then refresh.</div>`;}
