@@ -503,7 +503,7 @@ if (window.GORASavingsModule?.handles(moduleName)) {
     );
   }
 }
-);};}
+
 async function approveMember(memberId){if(!roleCanApprove()){toast('Manager permission required.','error');return;}if(!confirm('Approve this member and generate their unique number?'))return;try{const {data,error}=await db.rpc('approve_member_v2',{_member_id:memberId});if(error)throw error;toast(`Member approved. Number: ${data}`);closeModal();await renderMembers();}catch(err){toast(err.message||'Approval failed.','error');}}async function activateMember(memberId){
   if(!roleCanManage()){
     toast('Manager permission required.','error');
