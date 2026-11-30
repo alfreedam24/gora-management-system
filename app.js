@@ -705,7 +705,9 @@ async function openMemberProfile(memberId,tab='Overview'){
     : [],
    loanIds.length
     ? safeQuery(db.from('gora2_loan_repayments')
-       .select('id,loan_account_id,status')
+       .select(
+  'id,loan_account_id,payment_date,amount,payment_method,reference_number,status,journal_entry_id'
+)
        .eq('organization_id',organization.id)
        .in('loan_account_id',loanIds))
     : []
@@ -750,6 +752,62 @@ async function openMemberProfile(memberId,tab='Overview'){
   const balances=(savingsBalances||[]).filter(x=>accountIds.has(x.savings_account_id));
   const savingsTotal=balances.reduce((s,x)=>s+Number(x.posted_balance||0),0);
   const savingsTransactions=accountIds.size?await safeQuery(db.from('savings_transactions').select('transaction_type,amount,status').eq('organization_id',organization.id).in('savings_account_id',[...accountIds])):[];
+  const [repaymentHistory, feeHistory] = await Promise.all([
+  loanIds.length
+    ? safeQuery(
+        db.from('gora2_loan_repayments')
+          .select('payment_date,amount,payment_method,reference_number,status,journal_entry_id')
+          .eq('organization_id', organization.id)
+          .in('loan_account_id', loanIds)
+      )
+    : [],
+
+  safeQuery(
+    db.from('gora_member_registration_fee_payments')
+      .select('paid_on,amount,payment_method,reference_number,status,journal_entry_id')
+      .eq('organization_id', organization.id)
+      .eq('member_id', memberId)
+  )
+]);
+
+const financialHistory = [
+  ...(repaymentHistory || [])
+    .filter(x => x.status === 'POSTED')
+    .map(x => ({
+      date: x.payment_date,
+      type: 'LOAN REPAYMENT',
+      amount: x.amount,
+      method: x.payment_method,
+      reference: x.reference_number,
+      status: x.status,
+      journal: x.journal_entry_id
+    })),
+
+  ...(savingsTransactions || [])
+    .filter(x => x.status === 'POSTED')
+    .map(x => ({
+      date: x.transaction_date,
+      type: `SAVINGS ${x.transaction_type}`,
+      amount: x.amount,
+      method: x.payment_method,
+      reference: x.reference_number,
+      status: x.status,
+      journal: x.journal_entry_id
+    })),
+
+  ...(feeHistory || [])
+    .map(x => ({
+      date: x.paid_on,
+      type: 'REGISTRATION FEE',
+      amount: x.amount,
+      method: x.payment_method,
+      reference: x.reference_number,
+      status: x.status,
+      journal: x.journal_entry_id
+    }))
+].sort((a, b) =>
+  String(b.date || '').localeCompare(String(a.date || ''))
+);
   const postedDeposits=(savingsTransactions||[]).filter(x=>x.status==='POSTED'&&x.transaction_type==='DEPOSIT').reduce((s,x)=>s+Number(x.amount||0),0);
   const currentLoans=(loans||[]).filter(x=>x.status==='OPEN');
   const currentSchedules=(schedules||[]).filter(x=>currentLoans.some(l=>l.id===x.loan_account_id));
@@ -773,7 +831,14 @@ async function openMemberProfile(memberId,tab='Overview'){
 }
 function renderProfileModal(){const p=window.__goraMemberProfile;if(!p)return;const m=p.member;const activeRestrictions=p.restrictions.filter(r=>r.is_active&&r.starts_on<=todayLocal()&&(!r.expires_on||r.expires_on>=todayLocal()));const heroPhoto=p.signedDocs.member_photo?`<img src="${p.signedDocs.member_photo}" alt="Member photo">`:`<div class="profile-avatar">${esc(initials(m.full_name))}</div>`;const body=`<div class="profile-hero">${heroPhoto}<div><h2>${esc(m.business_name||m.full_name)}</h2><p>${esc(m.member_number||'Member number pending')} · ${esc(m.phone||'No phone number')}</p><div>${statusPill(m.status)} ${activeRestrictions.length?'<span class="pill restricted">RESTRICTED</span>':''}</div></div><div class="profile-hero-actions"><button class="btn btn-primary" id="profileAddLoan">＋ Add loan</button>
 <button class="btn btn-teal" id="profileAddSavings">＋ Add savings</button>
-<button class="btn btn-soft" id="profileRepayment">＋ Repayment</button></div></div><div class="profile-metrics"><div class="profile-metric"><span>Current loans</span><b>${number(p.currentLoans.length)}</b></div><div class="profile-metric"><span>Loan balance</span><b>${money(p.loanOutstanding)}</b></div><div class="profile-metric"><span>Savings balance</span><b>${money(p.savingsTotal)}</b></div><div class="profile-metric"><span>Paid amount</span><b>${money(p.installmentsPaid)}</b></div></div><div class="profile-tabs">${['Overview','Loans','Savings','Documents','Restrictions'].map(t=>`<button class="profile-tab ${currentProfileTab===t?'active':''}" data-profile-tab="${t}">${t}</button>`).join('')}</div><div id="profileTabContent">${profileTabContent(p,currentProfileTab)}</div>`;const footer=`${roleCanManage()&&m.status==='APPROVED'?(['VERIFIED_PAID','WAIVED'].includes(String(m.registration_fee_status||'').toUpperCase())?`<button class="btn btn-teal" id="activateMemberBtn">Activate member</button>`:`<button class="btn btn-neutral" disabled title="Verify or waive the registration fee first">Fee verification required</button>`):''}
+<button class="btn btn-soft" id="profileRepayment">＋ Repayment</button></div></div><div class="profile-metrics"><div class="profile-metric"><span>Current loans</span><b>${number(p.currentLoans.length)}</b></div><div class="profile-metric"><span>Loan balance</span><b>${money(p.loanOutstanding)}</b></div><div class="profile-metric"><span>Savings balance</span><b>${money(p.savingsTotal)}</b></div><div class="profile-metric"><span>Paid amount</span><b>${money(p.installmentsPaid)}</b></div></div><div class="profile-tabs">${[
+  'Overview',
+  'Loans',
+  'Savings',
+  'Financial history',
+  'Documents',
+  'Restrictions'
+].map(t=>`<button class="profile-tab ${currentProfileTab===t?'active':''}" data-profile-tab="${t}">${t}</button>`).join('')}</div><div id="profileTabContent">${profileTabContent(p,currentProfileTab)}</div>`;const footer=`${roleCanManage()&&m.status==='APPROVED'?(['VERIFIED_PAID','WAIVED'].includes(String(m.registration_fee_status||'').toUpperCase())?`<button class="btn btn-teal" id="activateMemberBtn">Activate member</button>`:`<button class="btn btn-neutral" disabled title="Verify or waive the registration fee first">Fee verification required</button>`):''}
 ${roleCanManage()?`<button class="btn btn-soft" id="registrationFeeBtn">Registration fee</button><button class="btn btn-soft" id="editMemberBtn">Edit details</button>`:''}
 ${roleCanApprove()&&m.status==='PENDING'?`<button class="btn btn-teal" id="approveMemberBtn">Approve &amp; generate number</button><button class="btn btn-danger" id="rejectMemberBtn">Reject</button>`:''}${roleCanManage()?`<button class="btn btn-neutral" id="transferBranchBtn">Move branch</button><button class="btn btn-purple" id="restrictionBtn">Add restriction</button>`:''}<button class="btn btn-neutral" id="closeProfileBtn">Close</button>`;openModal('Member profile',`${m.member_number||'Pending number'} · ${esc(m.full_name)}`,body,footer,true);document.querySelectorAll('[data-profile-tab]').forEach(b=>b.onclick=()=>{currentProfileTab=b.dataset.profileTab;renderProfileModal();});$('closeProfileBtn').onclick=closeModal;if($('editMemberBtn'))$('editMemberBtn').onclick=()=>openEditMemberModal(m.id);if($('registrationFeeBtn'))$('registrationFeeBtn').onclick=()=>openRegistrationFeeModal(m.id);$('profileAddLoan').onclick=()=>{closeModal();navigateFutureWithMember('Loan Applications',m.id);};$('profileAddSavings').onclick=()=>{closeModal();navigateFutureWithMember('Savings',m.id);};closeModal();
  navigateFutureWithMember('Repayments',m.id);
