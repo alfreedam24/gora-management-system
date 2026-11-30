@@ -890,7 +890,7 @@ function renderProfileModal(){const p=window.__goraMemberProfile;if(!p)return;co
   'Restrictions'
 ].map(t=>`<button class="profile-tab ${currentProfileTab===t?'active':''}" data-profile-tab="${t}">${t}</button>`).join('')}</div><div id="profileTabContent">${profileTabContent(p,currentProfileTab)}</div>`;const footer=`${roleCanManage()&&m.status==='APPROVED'?(['VERIFIED_PAID','WAIVED'].includes(String(m.registration_fee_status||'').toUpperCase())?`<button class="btn btn-teal" id="activateMemberBtn">Activate member</button>`:`<button class="btn btn-neutral" disabled title="Verify or waive the registration fee first">Fee verification required</button>`):''}
 ${roleCanManage()?`<button class="btn btn-soft" id="registrationFeeBtn">Registration fee</button><button class="btn btn-soft" id="editMemberBtn">Edit details</button>`:''}
-${roleCanApprove()&&m.status==='PENDING'?`<button class="btn btn-teal" id="approveMemberBtn">Approve &amp; generate number</button><button class="btn btn-danger" id="rejectMemberBtn">Reject</button>`:''}${roleCanManage()?`<button class="btn btn-neutral" id="transferBranchBtn">Move branch</button><button class="btn btn-purple" id="restrictionBtn">Add restriction</button>`:''}<button class="btn btn-neutral" id="closeProfileBtn">Close</button>`;openModal('Member profile',`${m.member_number||'Pending number'} · ${esc(m.full_name)}`,body,footer,true);document.querySelectorAll('[data-profile-tab]').forEach(b=>b.onclick=()=>{currentProfileTab=b.dataset.profileTab;renderProfileModal();});$('closeProfileBtn').onclick=closeModal;if($('editMemberBtn'))$('editMemberBtn').onclick=()=>openEditMemberModal(m.id);if($('registrationFeeBtn'))$('registrationFeeBtn').onclick=()=>openRegistrationFeeModal(m.id);$('profileAddLoan').onclick=()=>{closeModal();navigateFutureWithMember('Loan Applications',m.id);};const addLoanBtn = $('profileAddLoan');
+${roleCanApprove()&&m.status==='PENDING'?`<button class="btn btn-teal" id="approveMemberBtn">Approve &amp; generate number</button><button class="btn btn-danger" id="rejectMemberBtn">Reject</button>`:''}${roleCanManage()?`<button class="btn btn-neutral" id="transferBranchBtn">Move branch</button><button class="btn btn-purple" id="restrictionBtn">Add restriction</button>`:''}<button class="btn btn-neutral" id="closeProfileBtn">Close</button>`;openModal('Member profile',`${m.member_number||'Pending number'} · ${esc(m.full_name)}`,body,footer,true);document.querySelectorAll('[data-profile-tab]').forEach(b=>b.onclick=()=>{currentProfileTab=b.dataset.profileTab;renderProfileModal();});$('closeProfileBtn').onclick=closeModal;if($('editMemberBtn'))$('editMemberBtn').onclick=()=>openEditMemberModal(m.id);if($('registrationFeeBtn'))$('registrationFeeBtn').onclick=()=>openRegistrationFeeModal(m.id);const addLoanBtn = $('profileAddLoan');
 if (addLoanBtn) {
   addLoanBtn.onclick = () => {
     closeModal();
@@ -987,14 +987,8 @@ async function navigateFutureWithMember(
 
   $('pageTitle').textContent = moduleName;
 if (window.GORASavingsModule?.handles(moduleName)) {
-  await window.GORASavingsModule.render(moduleName, {
-    db,
-    organization,
-    authUser,
-    profile,
-    toast,
-    selectedMemberId: memberId
-  });await window.GORASavingsModule.render(moduleName, {
+  
+    await window.GORASavingsModule.render(moduleName, {
   db,
   organization,
   authUser,
@@ -1015,16 +1009,7 @@ if (window.GORASavingsModule?.handles(moduleName)) {
       branches,
       toast,
       selectedBorrowerId: memberId
-    });await window.GORALoanModule.render(moduleName, {
-  db,
-  organization,
-  authUser,
-  profile,
-  branches,
-  toast,
-  ...extraContext,
-  selectedBorrowerId: memberId
-});
+   
 
     return;
   }
