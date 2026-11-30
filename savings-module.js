@@ -406,10 +406,15 @@ function openAccountModal(ctx, memberId) {
       closeModal();
       ctx.toast('Savings account opened successfully.');
 
+      // Reloading with this member selected opens the deposit form
+      // after the newly created account is loaded.
       await render('Savings', {
-  ...ctx,
-  selectedMemberId: selected.id
-});
+        ...ctx,
+        selectedMemberId: selected.id
+      });
+
+    } catch (e) {
+      button.disabled = false;
       button.textContent = 'Open account';
 
       ctx.toast(
@@ -611,47 +616,39 @@ function openAccountModal(ctx, memberId) {
     try {
       await load(ctx);
 renderPage(ctx);
+      if (ctx.selectedMemberId) {
+        const selected = members.find(
+          m => m.id === ctx.selectedMemberId
+        );
 
-if (ctx.selectedMemberId) {
-  const selected = members.find(
-    m => m.id === ctx.selectedMemberId
-  );
+        if (!selected) {
+          ctx.toast('Selected member was not found.', 'error');
+        } else if (selected.status !== 'ACTIVE') {
+          ctx.toast(
+            'Only active members can use savings accounts.',
+            'error'
+          );
+        } else if (!canPost(ctx)) {
+          ctx.toast(
+            'You do not have permission to post savings.',
+            'error'
+          );
+        } else {
+          const existing = accounts.find(
+            a =>
+              a.member_id === selected.id &&
+              a.status === 'ACTIVE'
+          );
 
-  if (selected) {
-    const existing = accounts.find(
-      a => a.member_id === selected.id &&
-           a.status === 'ACTIVE'
-    );
-if (existing) {
-  if (canPost(ctx)) {
-    transactionModal(ctx, existing.id, 'DEPOSIT');
-  } else {
-    ctx.toast(
-      'You do not have permission to post savings.',
-      'error'
-    );
-  }
-} else if (
-  selected.status === 'ACTIVE' &&
-  canPost(ctx)
-) {
-  openAccountModal(ctx, selected.id);
-}
-      canPost(ctx)
-    ) {
-      openAccountModal(ctx, selected.id);
-    } else {
-      ctx.toast(
-        'Only active members can open savings accounts.',
-        'error'
-      );
-    }
-  } else {
-    ctx.toast('Selected member was not found.', 'error');
-  }
-}
-
-    } catch (e) {
+          if (existing) {
+            // Existing account: open the deposit transaction form.
+            transactionModal(ctx, existing.id, 'DEPOSIT');
+          } else {
+            // No active account: open the account-opening form.
+            openAccountModal(ctx, selected.id);
+          }
+        }
+      }
       $('pageContent').innerHTML = `
         <div class="warning-box">
           <b>Savings module could not load.</b><br>
