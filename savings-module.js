@@ -63,7 +63,7 @@ const memberIds = [
 const { data: activeMembers, error: activeMembersError } =
   await ctx.db
     .from('members')
-    .select('id,member_number,full_name,phone,status')
+    .select('id,member_number,full_name,phone,status,branch_id')
     .eq('organization_id', ctx.organization.id)
     .eq('status', 'ACTIVE');
 
@@ -75,7 +75,7 @@ const { data: accountMembers, error: accountMembersError } =
   memberIds.length
     ? await ctx.db
         .from('members')
-        .select('id,member_number,full_name,phone,status')
+     .select('id,member_number,full_name,phone,status,branch_id')
         .eq('organization_id', ctx.organization.id)
         .in('id', memberIds)
     : { data: [], error: null };
@@ -346,6 +346,83 @@ members = [...memberMap.values()];
     });
   }
 
+function openAccountModal(ctx, memberId) {
+  const selected = members.find(m => m.id === memberId);
+
+  if (!selected) {
+    ctx.toast('Selected member was not found.', 'error');
+    return;
+  }
+
+  openModal(
+    'Open savings account',
+    'Confirm the member. No deposit will be posted.',
+    `
+      <div class="detail-grid">
+        <div class="detail-item">
+          <span>Member</span>
+          <b>${esc(selected.full_name)}</b>
+        </div>
+        <div class="detail-item">
+          <span>Member number</span>
+          <b>${esc(selected.member_number || '—')}</b>
+        </div>
+        <div class="detail-item">
+          <span>Phone</span>
+          <b>${esc(selected.phone || '—')}</b>
+        </div>
+      </div>
+      <div class="note-box">
+        This opens the savings account only.
+        No money will be received or posted.
+      </div>
+    `,
+    `
+      <button class="btn btn-neutral" id="savOpenCancel">Cancel</button>
+      <button class="btn btn-primary" id="savOpenConfirm">Open account</button>
+    `,
+    false
+  );
+
+  $('savOpenCancel').onclick = closeModal;
+
+  $('savOpenConfirm').onclick = async () => {
+    const button = $('savOpenConfirm');
+    button.disabled = true;
+    button.textContent = 'Opening account…';
+
+    try {
+      const { error } = await ctx.db.rpc(
+        'gora2_savings_open_account',
+        {
+          p_organization_id: ctx.organization.id,
+          p_member_id: selected.id,
+          p_branch_id: selected.branch_id || null
+        }
+      );
+
+      if (error) throw error;
+
+      closeModal();
+      ctx.toast('Savings account opened successfully.');
+
+      await render('Savings', {
+        ...ctx,
+        selectedMemberId: null
+      });
+
+    } catch (e) {
+      button.disabled = false;
+      button.textContent = 'Open account';
+
+      ctx.toast(
+        e.message || 'Unable to open savings account.',
+        'error'
+      );
+    }
+  };
+}
+  
   function transactionModal(ctx, accountId = '', type = 'DEPOSIT') {
     const activeMembers = members.filter(
       m => m.status === 'ACTIVE'
@@ -536,7 +613,39 @@ members = [...memberMap.values()];
 
     try {
       await load(ctx);
-      renderPage(ctx);
+renderPage(ctx);
+
+if (ctx.selectedMemberId) {
+  const selected = members.find(
+    m => m.id === ctx.selectedMemberId
+  );
+
+  if (selected) {
+    const existing = accounts.find(
+      a => a.member_id === selected.id &&
+           a.status === 'ACTIVE'
+    );
+
+    if (existing) {
+      ctx.toast(
+        `${selected.full_name} already has an active savings account.`,
+        'error'
+      );
+    } else if (
+      selected.status === 'ACTIVE' &&
+      canPost(ctx)
+    ) {
+      openAccountModal(ctx, selected.id);
+    } else {
+      ctx.toast(
+        'Only active members can open savings accounts.',
+        'error'
+      );
+    }
+  } else {
+    ctx.toast('Selected member was not found.', 'error');
+  }
+}
 
     } catch (e) {
       $('pageContent').innerHTML = `
