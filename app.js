@@ -300,7 +300,7 @@ async function renderMembers(){
   }
 
   try {
-    await openMemberProfile(memberId);
+    await window.openMemberProfile(memberId);
   } catch (error) {
     console.error('View member profile error:', error);
     toast(
@@ -683,7 +683,7 @@ async function contactSelected(channel) {
   }
 }
 
-async function openMemberProfile(memberId,tab='Overview'){
+window.openMemberProfile = async function openMemberProfile(memberId, tab = 'Overview'};
  currentProfileId=memberId;currentProfileTab=tab;
  openModal('Member profile','Loading member records…','<div class="loading-panel">Loading member profile, loans and savings…</div>','',true);
  try{
