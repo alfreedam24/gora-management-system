@@ -908,8 +908,19 @@ function openAccountModal(ctx, memberId) {
         if (error) throw error;
 
         closeModal();
-        ctx.toast('Savings transaction posted.');
-        await render('Savings', ctx);
+                ctx.toast('Savings transaction posted.');
+
+        if (
+          ctx.selectedMemberId &&
+          typeof window.openMemberProfile === 'function'
+        ) {
+          await window.openMemberProfile(
+            ctx.selectedMemberId,
+            'Savings'
+          );
+        } else {
+          await render('Savings', ctx);
+        }
 
       } catch (e) {
         ctx.toast(
