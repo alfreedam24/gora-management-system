@@ -608,6 +608,7 @@ function openAccountModal(ctx, memberId) {
     };
   }
 
+  
   async function render(name, ctx) {
     $('pageTitle').textContent = 'Savings & Shares';
     $('pageContent').innerHTML =
@@ -615,7 +616,8 @@ function openAccountModal(ctx, memberId) {
 
     try {
       await load(ctx);
-renderPage(ctx);
+      renderPage(ctx);
+
       if (ctx.selectedMemberId) {
         const selected = members.find(
           m => m.id === ctx.selectedMemberId
@@ -641,14 +643,15 @@ renderPage(ctx);
           );
 
           if (existing) {
-            // Existing account: open the deposit transaction form.
             transactionModal(ctx, existing.id, 'DEPOSIT');
           } else {
-            // No active account: open the account-opening form.
             openAccountModal(ctx, selected.id);
           }
         }
       }
+    } catch (e) {
+      console.error('Savings module load error:', e);
+
       $('pageContent').innerHTML = `
         <div class="warning-box">
           <b>Savings module could not load.</b><br>
@@ -663,6 +666,7 @@ renderPage(ctx);
         render(name, ctx);
     }
   }
+l
 
   window.GORASavingsModule = {
     handles: name => name === 'Savings',
