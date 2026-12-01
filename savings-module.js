@@ -366,6 +366,7 @@ members = [...memberMap.values()];
       search = e.target.value;
       drawAccounts(ctx);
     };
+  }
 
   function drawAccounts(ctx) {
     const term = search.toLowerCase();
@@ -419,7 +420,7 @@ members = [...memberMap.values()];
         document.querySelectorAll('.savWit').forEach(b => {
       b.onclick = () =>
         withdrawalRequestModal(ctx, b.dataset.id);
-    });
+    });  }
   function withdrawalRequestModal(ctx, accountId) {
     const account = accounts.find(a => a.id === accountId);
 
