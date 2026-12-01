@@ -683,7 +683,7 @@ async function contactSelected(channel) {
   }
 }
 
-window.openMemberProfile = async function openMemberProfile(memberId, tab = 'Overview') };
+window.openMemberProfile = async function openMemberProfile(memberId, tab = 'Overview') {
  currentProfileId=memberId;currentProfileTab=tab;
  openModal('Member profile','Loading member records…','<div class="loading-panel">Loading member profile, loans and savings…</div>','',true);
  try{
