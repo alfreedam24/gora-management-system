@@ -774,14 +774,18 @@ window.openMemberProfile = async function openMemberProfile(memberId, tab = 'Ove
   const accountIds=new Set((accounts||[]).map(x=>x.id));
   const balances=(savingsBalances||[]).filter(x=>accountIds.has(x.savings_account_id));
   const savingsTotal=balances.reduce((s,x)=>s+Number(x.posted_balance||0),0);
-    const savingsTransactions = accountIds.size
+      const savingsTransactions = accountIds.size
     ? await safeQuery(
         db.from('savings_transactions')
-          .select(
-            'transaction_type,amount,status,transaction_date,payment_method,reference_number,journal_entry_id'
-          )
+          .select(`
+            id,savings_account_id,transaction_number,
+            transaction_type,amount,status,transaction_date,
+            payment_method,reference_number,description,
+            journal_entry_id
+          `)
           .eq('organization_id', organization.id)
           .in('savings_account_id', [...accountIds])
+          .order('transaction_date', { ascending: false })
       )
     : [];
   const [repaymentHistory, feeHistory] = await Promise.all([
@@ -993,7 +997,172 @@ if (repaymentBtn) {
       Shares, fines and other group collections are not included yet.
     </div>
   `;
-}if(!failed)toast(`${files.length} file(s) uploaded.`);};}}function profileTabContent(p,tab){const m=p.member;if(tab==='Overview'){const details=[['First name',m.first_name],['Last name',m.last_name],['Business name',m.business_name],['Title',m.title],['Email',m.email],['Mobile',m.phone],['National ID',m.national_id],['Date of birth',m.date_of_birth],['Gender',m.gender],['Address',m.address],['County',m.county],['Town',m.town],['Estate',m.estate],['Occupation',m.occupation],['Income source',m.income_source],['Branch',p.branch?.branch_name||m.branch_id],['Chama',p.chama?.group_name||m.chama_group_id],['Loan officer',p.officer?.full_name],['Next of kin',m.next_of_kin_name],['Relationship',m.next_of_kin_relationship],['Next-of-kin phone',m.next_of_kin_phone],['Registered',m.registration_date],['Registration fee',m.registration_fee_status]];return `<div class="detail-grid">${details.map(([l,v])=>`<div class="detail-item"><span>${esc(l)}</span><b>${esc(v||'—')}</b></div>`).join('')}</div><div class="profile-subhead">Custom member information</div>${Object.keys(m.custom_field_values||{}).length?`<div class="detail-grid">${Object.entries(m.custom_field_values).map(([k,v])=>`<div class="detail-item"><span>${esc(customFields.find(f=>f.field_key===k)?.label||k)}</span><b>${esc(typeof v==='object'?JSON.stringify(v):v)}</b></div>`).join('')}</div>`:'<p class="muted">No custom field values saved.</p>'}<div class="profile-subhead">Contact member</div><div class="message-actions">${m.phone?`<a class="btn btn-soft" href="sms:${esc(m.phone)}">SMS</a><a class="btn btn-teal" target="_blank" rel="noopener" href="${esc(whatsappUrl(m.phone))}">WhatsApp</a>`:''}${m.email?`<a class="btn btn-purple" href="mailto:${esc(m.email)}">Email</a>`:''}</div><div class="note-box">Branch transfer changes the member's current branch. Existing loans and transactions retain their original branch history.</div>`;}if(tab==='Loans'){return `<div class="profile-subhead">Loan accounts</div>${p.loans.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Loan number</th><th>Principal</th><th>Total repayment</th><th>Status</th><th>Disbursed</th></tr></thead><tbody>${p.loans.map(l=>`<tr><td>${esc(l.loan_account_number)}</td><td>${money(l.principal_amount)}</td><td>${money(l.total_repayment)}</td><td>${statusPill(l.status)}</td><td>${esc(l.disbursed_on||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No loan accounts recorded for this member.</div>'}<div class="profile-subhead">Installments &amp; balances</div>${p.schedules.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Loan</th><th>Installment</th><th>Due date</th><th>Due</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody>${p.schedules.map(s=>`<tr><td>${esc(p.loans.find(l=>l.id===s.loan_account_id)?.loan_account_number||'—')}</td><td>${s.installment_number}</td><td>${esc(s.due_date)}</td><td>${money(s.total_due)}</td><td>${money(s.amount_paid)}</td><td>${money(s.amount_outstanding)}</td><td>${statusPill(s.payment_status)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No repayment schedule is recorded yet.</div>'}`;}if(tab==='Savings'){return `<div class="profile-metrics"><div class="profile-metric"><span>Posted savings balance</span><b>${money(p.savingsTotal)}</b></div><div class="profile-metric"><span>Total posted deposits</span><b>${money(p.postedDeposits)}</b></div><div class="profile-metric"><span>Savings accounts</span><b>${number(p.accounts.length)}</b></div><div class="profile-metric"><span>Shares paid</span><b>Not tracked yet</b></div></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Account number</th><th>Status</th><th>Posted balance</th><th>Opened</th></tr></thead><tbody>${p.accounts.length?p.accounts.map(a=>`<tr><td>${esc(a.account_number)}</td><td>${statusPill(a.status)}</td><td>${money(p.balances.find(b=>b.savings_account_id===a.id)?.posted_balance||0)}</td><td>${esc(String(a.opened_at||'').slice(0,10))}</td></tr>`).join(''):'<tr><td colspan="4"><div class="empty-state">No savings accounts found.</div></td></tr>'}</tbody></table></div><div class="note-box">Shares paid are not displayed as a financial figure because the current database has no separate share ledger. The Shares feature will be added with the Savings module; we will not treat ordinary savings deposits as shares.</div>`;}if(tab==='Documents'){const docs=[['Member photo','member_photo'],['ID front','id_front'],['ID back','id_back'],['Next-of-kin photo','kin_photo']];return `<div class="doc-grid">${docs.map(([label,key])=>`<div class="doc-card">${p.signedDocs[key]?`<img src="${p.signedDocs[key]}" alt="${esc(label)}"><a href="${p.signedDocs[key]}" target="_blank" rel="noopener">View securely</a>`:'<div class="empty-state">Not uploaded</div>'}<b>${esc(label)}</b></div>`).join('')}</div><div class="profile-subhead">Supporting files</div><div class="form-grid"><div class="form-field"><label>Document type<select id="memberDocumentType"><option value="OTHER">Other</option><option value="PROOF_OF_ADDRESS">Proof of address</option><option value="INCOME_PROOF">Proof of income</option><option value="BUSINESS_DOCUMENT">Business document</option><option value="CONSENT">Consent / agreement</option></select></label></div><div class="form-field"><label>Upload files<input id="memberAdditionalFiles" type="file" class="file-input" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,image/jpeg,image/png,image/webp"></label><small class="small-note">PDF, Word, Excel, text or image · max 10 MB each</small></div></div>${p.otherDocs.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>File</th><th>Type</th><th>Uploaded</th><th>Size</th><th>Open</th></tr></thead><tbody>${p.otherDocs.map(d=>`<tr><td>${esc(d.original_filename)}</td><td>${esc(d.document_type.replaceAll('_',' '))}</td><td>${esc(String(d.created_at||'').slice(0,10))}</td><td>${number(Math.ceil(d.file_size/1024))} KB</td><td>${d.signedUrl?`<a href="${d.signedUrl}" target="_blank" rel="noopener">Open</a>`:'—'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No supporting files uploaded.</div>'}<p class="small-note">Private document links expire after a short period.</p>`;}return `<div class="profile-subhead">Borrower restrictions</div>${p.restrictions.length?p.restrictions.map(r=>`<div class="restriction-item"><div><b>${esc(r.restriction_type.replaceAll('_',' '))} ${!r.is_active?statusPill('INACTIVE'):r.starts_on>todayLocal()?statusPill('PENDING'):statusPill('ACTIVE')}</b><small>${esc(r.reason)} · Start ${esc(r.starts_on)} ${r.expires_on?`· Ends ${esc(r.expires_on)}`:'· No expiry'}</small></div>${r.is_active&&roleCanManage()?`<button class="icon-btn remove-restriction" data-id="${r.id}">Remove</button>`:''}</div>`).join(''):'<p class="muted">No restrictions recorded.</p>'}`;}
+}if(!failed)toast(`${files.length} file(s) uploaded.`);};}}function legacyProfileTabContent(p,tab){const m=p.member;if(tab==='Overview'){const details=[['First name',m.first_name],['Last name',m.last_name],['Business name',m.business_name],['Title',m.title],['Email',m.email],['Mobile',m.phone],['National ID',m.national_id],['Date of birth',m.date_of_birth],['Gender',m.gender],['Address',m.address],['County',m.county],['Town',m.town],['Estate',m.estate],['Occupation',m.occupation],['Income source',m.income_source],['Branch',p.branch?.branch_name||m.branch_id],['Chama',p.chama?.group_name||m.chama_group_id],['Loan officer',p.officer?.full_name],['Next of kin',m.next_of_kin_name],['Relationship',m.next_of_kin_relationship],['Next-of-kin phone',m.next_of_kin_phone],['Registered',m.registration_date],['Registration fee',m.registration_fee_status]];return `<div class="detail-grid">${details.map(([l,v])=>`<div class="detail-item"><span>${esc(l)}</span><b>${esc(v||'—')}</b></div>`).join('')}</div><div class="profile-subhead">Custom member information</div>${Object.keys(m.custom_field_values||{}).length?`<div class="detail-grid">${Object.entries(m.custom_field_values).map(([k,v])=>`<div class="detail-item"><span>${esc(customFields.find(f=>f.field_key===k)?.label||k)}</span><b>${esc(typeof v==='object'?JSON.stringify(v):v)}</b></div>`).join('')}</div>`:'<p class="muted">No custom field values saved.</p>'}<div class="profile-subhead">Contact member</div><div class="message-actions">${m.phone?`<a class="btn btn-soft" href="sms:${esc(m.phone)}">SMS</a><a class="btn btn-teal" target="_blank" rel="noopener" href="${esc(whatsappUrl(m.phone))}">WhatsApp</a>`:''}${m.email?`<a class="btn btn-purple" href="mailto:${esc(m.email)}">Email</a>`:''}</div><div class="note-box">Branch transfer changes the member's current branch. Existing loans and transactions retain their original branch history.</div>`;}if(tab==='Loans'){return `<div class="profile-subhead">Loan accounts</div>${p.loans.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Loan number</th><th>Principal</th><th>Total repayment</th><th>Status</th><th>Disbursed</th></tr></thead><tbody>${p.loans.map(l=>`<tr><td>${esc(l.loan_account_number)}</td><td>${money(l.principal_amount)}</td><td>${money(l.total_repayment)}</td><td>${statusPill(l.status)}</td><td>${esc(l.disbursed_on||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No loan accounts recorded for this member.</div>'}<div class="profile-subhead">Installments &amp; balances</div>${p.schedules.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Loan</th><th>Installment</th><th>Due date</th><th>Due</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody>${p.schedules.map(s=>`<tr><td>${esc(p.loans.find(l=>l.id===s.loan_account_id)?.loan_account_number||'—')}</td><td>${s.installment_number}</td><td>${esc(s.due_date)}</td><td>${money(s.total_due)}</td><td>${money(s.amount_paid)}</td><td>${money(s.amount_outstanding)}</td><td>${statusPill(s.payment_status)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No repayment schedule is recorded yet.</div>'}`;}if(tab==='Savings'){return `<div class="profile-metrics"><div class="profile-metric"><span>Posted savings balance</span><b>${money(p.savingsTotal)}</b></div><div class="profile-metric"><span>Total posted deposits</span><b>${money(p.postedDeposits)}</b></div><div class="profile-metric"><span>Savings accounts</span><b>${number(p.accounts.length)}</b></div><div class="profile-metric"><span>Shares paid</span><b>Not tracked yet</b></div></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Account number</th><th>Status</th><th>Posted balance</th><th>Opened</th></tr></thead><tbody>${p.accounts.length?p.accounts.map(a=>`<tr><td>${esc(a.account_number)}</td><td>${statusPill(a.status)}</td><td>${money(p.balances.find(b=>b.savings_account_id===a.id)?.posted_balance||0)}</td><td>${esc(String(a.opened_at||'').slice(0,10))}</td></tr>`).join(''):'<tr><td colspan="4"><div class="empty-state">No savings accounts found.</div></td></tr>'}</tbody></table></div><div class="note-box">Shares paid are not displayed as a financial figure because the current database has no separate share ledger. The Shares feature will be added with the Savings module; we will not treat ordinary savings deposits as shares.</div>`;}if(tab==='Documents'){const docs=[['Member photo','member_photo'],['ID front','id_front'],['ID back','id_back'],['Next-of-kin photo','kin_photo']];return `<div class="doc-grid">${docs.map(([label,key])=>`<div class="doc-card">${p.signedDocs[key]?`<img src="${p.signedDocs[key]}" alt="${esc(label)}"><a href="${p.signedDocs[key]}" target="_blank" rel="noopener">View securely</a>`:'<div class="empty-state">Not uploaded</div>'}<b>${esc(label)}</b></div>`).join('')}</div><div class="profile-subhead">Supporting files</div><div class="form-grid"><div class="form-field"><label>Document type<select id="memberDocumentType"><option value="OTHER">Other</option><option value="PROOF_OF_ADDRESS">Proof of address</option><option value="INCOME_PROOF">Proof of income</option><option value="BUSINESS_DOCUMENT">Business document</option><option value="CONSENT">Consent / agreement</option></select></label></div><div class="form-field"><label>Upload files<input id="memberAdditionalFiles" type="file" class="file-input" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,image/jpeg,image/png,image/webp"></label><small class="small-note">PDF, Word, Excel, text or image · max 10 MB each</small></div></div>${p.otherDocs.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>File</th><th>Type</th><th>Uploaded</th><th>Size</th><th>Open</th></tr></thead><tbody>${p.otherDocs.map(d=>`<tr><td>${esc(d.original_filename)}</td><td>${esc(d.document_type.replaceAll('_',' '))}</td><td>${esc(String(d.created_at||'').slice(0,10))}</td><td>${number(Math.ceil(d.file_size/1024))} KB</td><td>${d.signedUrl?`<a href="${d.signedUrl}" target="_blank" rel="noopener">Open</a>`:'—'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">No supporting files uploaded.</div>'}<p class="small-note">Private document links expire after a short period.</p>`;}return `<div class="profile-subhead">Borrower restrictions</div>${p.restrictions.length?p.restrictions.map(r=>`<div class="restriction-item"><div><b>${esc(r.restriction_type.replaceAll('_',' '))} ${!r.is_active?statusPill('INACTIVE'):r.starts_on>todayLocal()?statusPill('PENDING'):statusPill('ACTIVE')}</b><small>${esc(r.reason)} · Start ${esc(r.starts_on)} ${r.expires_on?`· Ends ${esc(r.expires_on)}`:'· No expiry'}</small></div>${r.is_active&&roleCanManage()?`<button class="icon-btn remove-restriction" data-id="${r.id}">Remove</button>`:''}</div>`).join(''):'<p class="muted">No restrictions recorded.</p>'}`;}
+    function profileTabContent(p, tab) {
+  if (tab === 'Overview') {
+    return `
+      <div class="profile-subhead">Member savings summary</div>
+
+      <div class="profile-metrics">
+        <div class="profile-metric">
+          <span>Total current savings</span>
+          <b>${money(p.savingsTotal)}</b>
+        </div>
+
+        <div class="profile-metric">
+          <span>Total deposits made</span>
+          <b>${money(p.postedDeposits)}</b>
+        </div>
+      </div>
+
+      <button class="btn btn-soft"
+        data-profile-tab="Savings">
+        View savings history
+      </button>
+
+      ${legacyProfileTabContent(p, 'Overview')}
+    `;
+  }
+
+  if (tab === 'Savings') {
+    const transactions = [...(p.savingsTransactions || [])]
+      .sort((a, b) =>
+        String(b.transaction_date || '')
+          .localeCompare(String(a.transaction_date || ''))
+      );
+
+    const weekStart = value => {
+      const d = new Date(`${value}T00:00:00Z`);
+
+      if (Number.isNaN(d.getTime())) return '';
+
+      const day = (d.getUTCDay() + 6) % 7;
+      d.setUTCDate(d.getUTCDate() - day);
+
+      return d.toISOString().slice(0, 10);
+    };
+
+    const thisWeekStart = weekStart(todayLocal());
+
+    const previousWeekDate =
+      new Date(`${thisWeekStart}T00:00:00Z`);
+
+    previousWeekDate.setUTCDate(
+      previousWeekDate.getUTCDate() - 7
+    );
+
+    const lastWeekStart =
+      previousWeekDate.toISOString().slice(0, 10);
+
+    const weeklyDeposits = start =>
+      transactions
+        .filter(t =>
+          t.status === 'POSTED' &&
+          t.transaction_type === 'DEPOSIT' &&
+          weekStart(String(t.transaction_date || '').slice(0, 10)) === start
+        )
+        .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+
+    const thisWeek = weeklyDeposits(thisWeekStart);
+    const lastWeek = weeklyDeposits(lastWeekStart);
+
+    return `
+      <div class="profile-subhead">Savings summary</div>
+
+      <div class="profile-metrics">
+        <div class="profile-metric">
+          <span>Current savings balance</span>
+          <b>${money(p.savingsTotal)}</b>
+        </div>
+
+        <div class="profile-metric">
+          <span>Total deposits</span>
+          <b>${money(p.postedDeposits)}</b>
+        </div>
+
+        <div class="profile-metric">
+          <span>This week's deposits</span>
+          <b>${money(thisWeek)}</b>
+        </div>
+
+        <div class="profile-metric">
+          <span>Last week's deposits</span>
+          <b>${money(lastWeek)}</b>
+        </div>
+      </div>
+
+      <div class="profile-subhead">Savings accounts</div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Account number</th>
+              <th>Status</th>
+              <th>Balance</th>
+              <th>Opened</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${p.accounts.length
+              ? p.accounts.map(a => `
+                <tr>
+                  <td>${esc(a.account_number)}</td>
+                  <td>${statusPill(a.status)}</td>
+                  <td>${money(
+                    p.balances.find(
+                      b => b.savings_account_id === a.id
+                    )?.posted_balance || 0
+                  )}</td>
+                  <td>${esc(String(a.opened_at || '').slice(0, 10))}</td>
+                </tr>
+              `).join('')
+              : '<tr><td colspan="4">No savings accounts found.</td></tr>'
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="profile-subhead">Member savings history</div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Transaction number</th>
+              <th>Type</th>
+              <th>Amount</th>
+              <th>Payment method</th>
+              <th>Reference</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${transactions.length
+              ? transactions.map(t => `
+                <tr>
+                  <td>${esc(String(t.transaction_date || '').slice(0, 10))}</td>
+                  <td>${esc(t.transaction_number || '—')}</td>
+                  <td>${esc(t.transaction_type)}</td>
+                  <td>${money(t.amount)}</td>
+                  <td>${esc(t.payment_method || '—')}</td>
+                  <td>${esc(t.reference_number || '—')}</td>
+                  <td>${statusPill(t.status)}</td>
+                </tr>
+              `).join('')
+              : '<tr><td colspan="7">No savings transactions recorded.</td></tr>'
+            }
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  return legacyProfileTabContent(p, tab);
+}                                                                                               
 function whatsappUrl(phone){let digits=String(phone||'').replace(/\D/g,'');if(digits.startsWith('0'))digits='254'+digits.slice(1);if(digits.startsWith('7')||digits.startsWith('1'))digits='254'+digits;return `https://wa.me/${digits}`;}
 
 async function navigateFutureWithMember(
