@@ -31,7 +31,8 @@
   let members = [];
   let transactions = [];
   let accountBalances = [];
-  let search = '';
+let withdrawalRequests = [];
+let search = '';
 
   async function load(ctx) {
     const { data: a, error: ae } = await ctx.db
@@ -107,7 +108,22 @@ members = [...memberMap.values()];
 
     if (te) throw te;
 
-    transactions = t || [];
+        transactions = t || [];
+
+    const { data: requests, error: requestsError } = await ctx.db
+      .from('savings_withdrawal_requests')
+      .select(`
+        id,organization_id,savings_account_id,member_id,
+        amount,reason,payment_method,status,requested_at,
+        reviewed_at,rejection_reason,payout_reference
+      `)
+      .eq('organization_id', ctx.organization.id)
+      .order('requested_at', { ascending: false })
+      .limit(100);
+
+    if (requestsError) throw requestsError;
+
+    withdrawalRequests = requests || [];
   }
 
   const member = id =>
@@ -122,7 +138,9 @@ members = [...memberMap.values()];
   const canPost = ctx =>
     ['SUPER_ADMIN', 'MANAGER', 'ACCOUNTANT', 'CASHIER']
       .includes(ctx.profile?.roleCode);
-
+  const canReviewWithdrawals = ctx =>
+    ['SUPER_ADMIN', 'MANAGER']
+      .includes(ctx.profile?.roleCode);
   function renderPage(ctx) {
     const total = accounts.reduce((s, a) =>
       s + (a.status === 'CLOSED' ? 0 : balance(a.id)), 0);
@@ -227,7 +245,56 @@ members = [...memberMap.values()];
           </table>
         </div>
       </div>
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>Withdrawal requests</h3>
+            <p>Review member requests before money is paid out.</p>
+          </div>
+        </div>
 
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Member</th>
+                <th>Amount</th>
+                <th>Method</th>
+                <th>Reason</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${withdrawalRequests.map(r => `
+                <tr>
+                  <td>${date(r.requested_at)}</td>
+                  <td>${esc(member(r.member_id).full_name || '—')}</td>
+                  <td>${money(r.amount)}</td>
+                  <td>${esc(r.payment_method)}</td>
+                  <td>${esc(r.reason)}</td>
+                  <td>${esc(r.status)}</td>
+                  <td>
+                    ${r.status === 'PENDING' && canReviewWithdrawals(ctx)
+                      ? `
+                        <button class="btn btn-primary savApprove" data-id="${r.id}">
+                          Approve
+                        </button>
+                        <button class="btn btn-soft savReject" data-id="${r.id}">
+                          Reject
+                        </button>
+                      `
+                      : '—'}
+                  </td>
+                </tr>
+              `).join('') ||
+                '<tr><td colspan="7">No withdrawal requests found.</td></tr>'
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
       <div class="panel">
         <div class="panel-head">
           <div>
@@ -277,7 +344,7 @@ members = [...memberMap.values()];
 
     drawAccounts(ctx);
 
-    $('savRefresh').onclick = () =>
+        $('savRefresh').onclick = () =>
       render('Savings', ctx);
 
     if ($('savNew')) {
@@ -285,11 +352,20 @@ members = [...memberMap.values()];
         transactionModal(ctx);
     }
 
+    document.querySelectorAll('.savApprove').forEach(button => {
+      button.onclick = () =>
+        approveWithdrawalModal(ctx, button.dataset.id);
+    });
+
+    document.querySelectorAll('.savReject').forEach(button => {
+      button.onclick = () =>
+        rejectWithdrawalModal(ctx, button.dataset.id);
+    });
+
     $('savSearch').oninput = e => {
       search = e.target.value;
       drawAccounts(ctx);
     };
-  }
 
   function drawAccounts(ctx) {
     const term = search.toLowerCase();
@@ -324,8 +400,8 @@ members = [...memberMap.values()];
                 <button class="btn btn-soft savDep" data-id="${a.id}">
                   Deposit
                 </button>
-                <button class="btn btn-soft savWit" data-id="${a.id}">
-                  Withdraw
+                                <button class="btn btn-soft savWit" data-id="${a.id}">
+                  Request withdrawal
                 </button>
               `
               : '—'}
@@ -340,12 +416,250 @@ members = [...memberMap.values()];
         transactionModal(ctx, b.dataset.id, 'DEPOSIT');
     });
 
-    document.querySelectorAll('.savWit').forEach(b => {
+        document.querySelectorAll('.savWit').forEach(b => {
       b.onclick = () =>
-        transactionModal(ctx, b.dataset.id, 'WITHDRAWAL');
+        withdrawalRequestModal(ctx, b.dataset.id);
     });
-  }
+  function withdrawalRequestModal(ctx, accountId) {
+    const account = accounts.find(a => a.id === accountId);
 
+    if (!account || account.status !== 'ACTIVE') {
+      ctx.toast('Active savings account not found.', 'error');
+      return;
+    }
+
+    const m = member(account.member_id);
+
+    openModal(
+      'Request savings withdrawal',
+      'This request must be approved before payment.',
+      `
+        <form id="savWithdrawalRequestForm" class="form-grid">
+          <div class="form-field full-span">
+            <label>Member</label>
+            <input value="${esc(m.full_name || '')}" disabled>
+          </div>
+
+          <div class="form-field full-span">
+            <label>Available balance</label>
+            <input value="${money(balance(accountId))}" disabled>
+          </div>
+
+          <div class="form-field">
+            <label>Amount (KSh)
+              <input name="amount" type="number"
+                min="0.01" max="${balance(accountId)}"
+                step="0.01" required>
+            </label>
+          </div>
+
+          <div class="form-field">
+            <label>Payment method
+              <select name="method" required>
+                <option value="CASH">Cash</option>
+                <option value="MPESA">M-Pesa</option>
+                <option value="BANK">Bank</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-field full-span">
+            <label>Reason for withdrawal
+              <textarea name="reason" maxlength="500" required></textarea>
+            </label>
+          </div>
+        </form>
+      `,
+      `
+        <button class="btn btn-neutral" id="savWithdrawalCancel">Cancel</button>
+        <button class="btn btn-primary" id="savWithdrawalSubmit">Submit request</button>
+      `,
+      true
+    );
+
+    $('savWithdrawalCancel').onclick = closeModal;
+
+    $('savWithdrawalSubmit').onclick = async () => {
+      const form = $('savWithdrawalRequestForm');
+      if (!form.reportValidity()) return;
+
+      const values = new FormData(form);
+      const amount = Number(values.get('amount'));
+      const reason = String(values.get('reason') || '').trim();
+      const method = values.get('method');
+
+      if (!Number.isFinite(amount) || amount <= 0 ||
+          amount > balance(accountId)) {
+        ctx.toast('Enter an amount within the available balance.', 'error');
+        return;
+      }
+
+      const button = $('savWithdrawalSubmit');
+      button.disabled = true;
+      button.textContent = 'Submitting…';
+
+      try {
+        const { error } = await ctx.db.rpc(
+          'gora2_savings_request_withdrawal',
+          {
+            p_organization_id: ctx.organization.id,
+            p_account_id: accountId,
+            p_amount: amount,
+            p_reason: reason,
+            p_payment_method: method
+          }
+        );
+
+        if (error) throw error;
+
+        closeModal();
+        ctx.toast('Withdrawal request submitted for approval.');
+        await render('Savings', ctx);
+
+      } catch (e) {
+        button.disabled = false;
+        button.textContent = 'Submit request';
+        ctx.toast(e.message || 'Unable to submit withdrawal request.', 'error');
+      }
+    };
+  }
+      function approveWithdrawalModal(ctx, requestId) {
+    if (!canReviewWithdrawals(ctx)) {
+      ctx.toast('You are not authorised to approve withdrawals.', 'error');
+      return;
+    }
+
+    const request = withdrawalRequests.find(r => r.id === requestId);
+    if (!request || request.status !== 'PENDING') {
+      ctx.toast('Pending withdrawal request not found.', 'error');
+      return;
+    }
+
+    openModal(
+      'Approve withdrawal',
+      `Confirm payment of ${money(request.amount)}.`,
+      `
+        <div class="form-grid">
+          <div class="form-field full-span">
+            <label>Payout reference
+              <input id="savPayoutReference" maxlength="100"
+                placeholder="${request.payment_method === 'CASH'
+                  ? 'Optional for cash'
+                  : 'Required for M-Pesa or Bank'}">
+            </label>
+          </div>
+          <div class="note-box">
+            Only approve after confirming the payment details.
+          </div>
+        </div>
+      `,
+      `
+        <button class="btn btn-neutral" id="savApproveCancel">Cancel</button>
+        <button class="btn btn-primary" id="savApproveConfirm">Approve withdrawal</button>
+      `,
+      true
+    );
+
+    $('savApproveCancel').onclick = closeModal;
+
+    $('savApproveConfirm').onclick = async () => {
+      const reference = String(
+        $('savPayoutReference').value || ''
+      ).trim();
+
+      if (['MPESA', 'BANK'].includes(request.payment_method) && !reference) {
+        ctx.toast('Enter the M-Pesa or bank payout reference.', 'error');
+        return;
+      }
+
+      const button = $('savApproveConfirm');
+      button.disabled = true;
+      button.textContent = 'Approving…';
+
+      try {
+        const { error } = await ctx.db.rpc(
+          'gora2_savings_approve_withdrawal',
+          {
+            p_request_id: requestId,
+            p_payout_reference: reference || null
+          }
+        );
+
+        if (error) throw error;
+
+        closeModal();
+        ctx.toast('Withdrawal approved and transaction posted.');
+        await render('Savings', ctx);
+
+      } catch (e) {
+        button.disabled = false;
+        button.textContent = 'Approve withdrawal';
+        ctx.toast(e.message || 'Unable to approve withdrawal.', 'error');
+      }
+    };
+  }
+      function rejectWithdrawalModal(ctx, requestId) {
+    if (!canReviewWithdrawals(ctx)) {
+      ctx.toast('You are not authorised to reject withdrawals.', 'error');
+      return;
+    }
+
+    openModal(
+      'Reject withdrawal request',
+      'A reason is required when rejecting a request.',
+      `
+        <div class="form-field">
+          <label>Rejection reason
+            <textarea id="savRejectionReason"
+              maxlength="500" required></textarea>
+          </label>
+        </div>
+      `,
+      `
+        <button class="btn btn-neutral" id="savRejectCancel">Cancel</button>
+        <button class="btn btn-primary" id="savRejectConfirm">Reject request</button>
+      `,
+      true
+    );
+
+    $('savRejectCancel').onclick = closeModal;
+
+    $('savRejectConfirm').onclick = async () => {
+      const reason = String(
+        $('savRejectionReason').value || ''
+      ).trim();
+
+      if (!reason) {
+        ctx.toast('Enter a rejection reason.', 'error');
+        return;
+      }
+
+      const button = $('savRejectConfirm');
+      button.disabled = true;
+      button.textContent = 'Rejecting…';
+
+      try {
+        const { error } = await ctx.db.rpc(
+          'gora2_savings_reject_withdrawal',
+          {
+            p_request_id: requestId,
+            p_rejection_reason: reason
+          }
+        );
+
+        if (error) throw error;
+
+        closeModal();
+        ctx.toast('Withdrawal request rejected.');
+        await render('Savings', ctx);
+
+      } catch (e) {
+        button.disabled = false;
+        button.textContent = 'Reject request';
+        ctx.toast(e.message || 'Unable to reject withdrawal request.', 'error');
+      }
+    };
+  }
 function openAccountModal(ctx, memberId) {
   const selected = members.find(m => m.id === memberId);
 
@@ -469,19 +783,9 @@ function openAccountModal(ctx, memberId) {
             </select>
           </label>
         </div>
-
-        <div class="form-field">
-          <label>
-            Transaction type
-            <select name="type">
-              <option value="DEPOSIT" ${type === 'DEPOSIT' ? 'selected' : ''}>
-                Deposit
-              </option>
-              <option value="WITHDRAWAL" ${type === 'WITHDRAWAL' ? 'selected' : ''}>
-                Withdrawal
-              </option>
-            </select>
-          </label>
+        <div class="form-field full-span">
+          <label>Transaction type</label>
+          <input value="Deposit" disabled>
         </div>
 
         <div class="form-field">
@@ -577,16 +881,23 @@ function openAccountModal(ctx, memberId) {
           return;
         }
 
+                const method = v.get('method');
+        const reference = String(v.get('reference') || '').trim();
+
+        if (['MPESA', 'BANK'].includes(method) && !reference) {
+          ctx.toast('Enter the M-Pesa or bank transaction reference.', 'error');
+          return;
+        }
+
         const { error } = await ctx.db.rpc(
           'gora2_savings_post_transaction',
           {
             p_organization_id: ctx.organization.id,
             p_account_id: chosenAccount,
-            p_transaction_type: v.get('type'),
+            p_transaction_type: 'DEPOSIT',
             p_amount: amount,
-            p_payment_method: v.get('method'),
-            p_reference_number:
-              String(v.get('reference') || '').trim() || null,
+            p_payment_method: method,
+            p_reference_number: reference || null,
             p_description:
               String(v.get('description') || '').trim() || null,
             p_branch_id: null
