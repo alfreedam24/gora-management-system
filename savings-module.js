@@ -666,7 +666,7 @@ function openAccountModal(ctx, memberId) {
         render(name, ctx);
     }
   }
-l
+
 
   window.GORASavingsModule = {
     handles: name => name === 'Savings',
