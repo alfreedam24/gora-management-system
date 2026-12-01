@@ -1043,7 +1043,28 @@ if (repaymentBtn) {
         data-profile-tab="Savings">
         View savings history
       </button>
+if (tab === 'Financial history') {
+  const rows = p.financialHistory || [];
 
+  const table = rows.length
+    ? '<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Transaction</th><th>Amount</th><th>Method</th><th>Reference</th><th>Status</th><th>Journal</th></tr></thead><tbody>' +
+      rows.map(x =>
+        '<tr><td>' + esc(x.date || '—') +
+        '</td><td>' + esc(x.type || '—') +
+        '</td><td>' + money(x.amount) +
+        '</td><td>' + esc(x.method || '—') +
+        '</td><td>' + esc(x.reference || '—') +
+        '</td><td>' + statusPill(x.status || 'UNKNOWN') +
+        '</td><td>' + esc(x.journal || '—') +
+        '</td></tr>'
+      ).join('') +
+      '</tbody></table></div>'
+    : '<div class="empty-state">No financial transactions have been recorded for this member.</div>';
+
+  return '<div class="profile-subhead">Member financial transactions</div>' +
+    table +
+    '<div class="note-box">This history currently includes posted GORA 2.0 loan repayments, savings transactions and registration fee payments. Shares, fines and other group collections are not included yet.</div>';
+}
       ${legacyProfileTabContent(p, 'Overview')}
     `;
   }
