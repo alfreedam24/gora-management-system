@@ -944,7 +944,31 @@ if (repaymentBtn) {
 }
  
  
-};;if($('approveMemberBtn'))$('approveMemberBtn').onclick=()=>approveMember(m.id);if($('activateMemberBtn'))$('activateMemberBtn').onclick=()=>activateMember(m.id);if($('rejectMemberBtn'))$('rejectMemberBtn').onclick=()=>rejectMember(m.id);if($('transferBranchBtn'))$('transferBranchBtn').onclick=()=>openBranchTransfer(m.id);if($('restrictionBtn'))$('restrictionBtn').onclick=()=>openRestrictionModal(m.id);if(currentProfileTab==='Documents'){const input=$('memberAdditionalFiles');if(input)input.onchange=async()=>{const files=[...(input.files||[])];let failed=0;for(const file of files){try{await saveGeneralMemberDocument(m.id,file,$('memberDocumentType').value||'OTHER');}catch(err){failed++;toast(err.message||'File upload failed.','error');}}await openMemberProfile(m.id,'Documents');if (tab === 'Financial history') {
+};;if($('approveMemberBtn'))$('approveMemberBtn').onclick=()=>approveMember(m.id);if($('activateMemberBtn'))$('activateMemberBtn').onclick=()=>activateMember(m.id);if($('rejectMemberBtn'))$('rejectMemberBtn').onclick=()=>rejectMember(m.id);if($('transferBranchBtn'))$('transferBranchBtn').onclick=()=>openBranchTransfer(m.id);if($('restrictionBtn'))$('restrictionBtn').onclick=()=>openRestrictionModal(m.id);if(currentProfileTab==='Documents'){
+  const input=$('memberAdditionalFiles');
+
+  if(input) input.onchange=async()=>{
+    const files=[...(input.files||[])];
+    let failed=0;
+
+    for(const file of files){
+      try{
+        await saveGeneralMemberDocument(
+          m.id,
+          file,
+          $('memberDocumentType').value||'OTHER'
+        );
+      }catch(err){
+        failed++;
+        toast(err.message||'File upload failed.','error');
+      }
+    }
+
+    if(!failed) toast(files.length+' file(s) uploaded.');
+    await openMemberProfile(m.id,'Documents');
+  };
+}
+}if (tab === 'Financial history') {
   const rows = p.financialHistory || [];
 
   return `
