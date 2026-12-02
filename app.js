@@ -944,7 +944,9 @@ if (repaymentBtn) {
 }
  
  
-if($('approveMemberBtn'))$('approveMemberBtn').onclick=()=>approveMember(m.id);if($('activateMemberBtn'))$('activateMemberBtn').onclick=()=>activateMember(m.id);if($('rejectMemberBtn'))$('rejectMemberBtn').onclick=()=>rejectMember(m.id);if($('transferBranchBtn'))$('transferBranchBtn').onclick=()=>openBranchTransfer(m.id);if($('restrictionBtn'))$('restrictionBtn').onclick=()=>openRestrictionModal(m.id);if(currentProfileTab==='Documents'){
+
+};;if($('approveMemberBtn'))$('approveMemberBtn').onclick=()=>approveMember(m.id);
+if($('activateMemberBtn'))$('activateMemberBtn').onclick=()=>activateMember(m.id);if($('rejectMemberBtn'))$('rejectMemberBtn').onclick=()=>rejectMember(m.id);if($('transferBranchBtn'))$('transferBranchBtn').onclick=()=>openBranchTransfer(m.id);if($('restrictionBtn'))$('restrictionBtn').onclick=()=>openRestrictionModal(m.id);if(currentProfileTab==='Documents'){
   const input=$('memberAdditionalFiles');
 
   if(input) input.onchange=async()=>{
