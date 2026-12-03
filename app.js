@@ -437,7 +437,7 @@ $('pageContent').onclick = async e => {
   if (!row) return;
 
   try {
-    await openMemberProfile(row.dataset.memberId);
+    await window.openMemberProfile(row.dataset.memberId);
   } catch (error) {
     console.error(error);
     toast(error.message || 'Unable to open member profile.', 'error');
@@ -451,7 +451,7 @@ $('pageContent').onkeydown = async e => {
   if (!row) return;
 
   e.preventDefault();
-  await openMemberProfile(row.dataset.memberId);
+  await window.openMemberProfile(row.dataset.memberId);
 };
 
 
@@ -533,7 +533,7 @@ $('pageContent').onclick = async (e) => {
   }
 
   try {
-    await openMemberProfile(memberId);
+    await window.openMemberProfile(memberId);
   } catch (error) {
     console.error('Open member profile error:', error);
     toast(
