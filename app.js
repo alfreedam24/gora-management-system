@@ -477,8 +477,36 @@ async function renderMembers(){
   const tableRows=pageRows.map(m=>{
    const checked=selectedMemberIds.has(m.member_id)?'checked':'';
    const branch=branches.find(b=>b.id===m.branch_id)?.branch_name||'—';
-   return `<tr><td><input type="checkbox" class="member-select" data-id="${m.member_id}" ${checked} aria-label="Select ${esc(m.full_name)}"></td><td><div class="member-cell">${pagePhotoUrls[m.member_id]?`<img class="member-photo" src="${pagePhotoUrls[m.member_id]}" alt="">`:`<div class="member-photo">${esc(initials(m.full_name))}</div>`}<div><b>${esc(m.business_name||m.full_name)}</b><small>${esc(m.first_name&&m.last_name?m.first_name+' '+m.last_name:m.full_name)}</small></div></div></td><td><span class="member-number">${esc(m.member_number||'Pending number')}</span></td><td>${esc(m.phone||'—')}<small class="muted">${esc(m.email||'')}</small></td><td>${esc(branch)}</td><td>${statusPill(m.status)}</td><td>${statusPill(m.last_loan_status)}</td><td><button class="icon-btn open-member" data-id="${m.member_id}">View profile</button></td></tr>`;
-  }).join('');
+ 
+$('pageContent').onclick = async (e) => {
+  // Ignore clicks on checkboxes and other controls
+  if (e.target.closest('input, button, a, select, textarea')) {
+    return;
+  }
+
+  // Find the member row that was clicked
+  const row = e.target.closest('.member-row');
+
+  if (!row) return;
+
+  const memberId = row.dataset.memberId;
+
+  if (!memberId) {
+    toast('Member ID is missing.', 'error');
+    return;
+  }
+
+  try {
+    await openMemberProfile(memberId);
+  } catch (error) {
+    console.error('Open member profile error:', error);
+    toast(
+      error.message || 'Unable to open member profile.',
+      'error'
+    );
+  }
+};
+;
   $('pageContent').innerHTML=`<div class="page-heading"><div><h2>Members registry</h2><p>Register, manage and review GORA members and borrowers.</p></div><button class="btn btn-soft" id="registrationVerificationBtn">
   Registration verification
 </button><div class="heading-actions"><button class="btn btn-soft" id="numberSettingsBtn">Member number format</button><button class="btn btn-purple" id="customFieldsBtn">Custom fields</button><button class="btn btn-teal" id="bulkImportBtn">Bulk CSV import</button><button class="btn btn-primary" id="newMemberBtn">＋ Add member</button></div></div>
