@@ -115,12 +115,16 @@ $('navigation').addEventListener('click', async (e) => {
     x.classList.toggle('active', x === button)
   );
 
-  
-  if (
-  moduleName === 'Members' ||
-  moduleName === 'Members List'
-) {
-  await renderMembers();
+  if (moduleName === 'Members List') {
+  membersPageIndex = 0;
+  memberSearch = '';
+  await renderMembersList();
+  return;
+}
+
+if (moduleName === 'Members Registry') {
+  $('pageTitle').textContent = 'Members Registry';
+  openRegistrationModal();
   return;
 }
 
@@ -271,6 +275,186 @@ async function memberCounts(){
  for(const r of [all,pending,approved,active])if(r.error)throw r.error;
  return {all:all.count||0,pending:pending.count||0,approved:approved.count||0,active:active.count||0};
 }
+
+async function renderMembersList() {
+  $('pageTitle').textContent = 'Members List';
+  $('pageContent').innerHTML =
+    '<div class="loading-panel">Loading active members…</div>';
+
+  try {
+    const rows = await safeQuery(
+      db.rpc('search_members_v2', {
+        _organization_id: organization.id,
+        _search: memberSearch || null,
+        _member_status: 'ACTIVE',
+        _branch_id: null,
+        _last_loan_status: 'ALL',
+        _limit: PAGE_SIZE,
+        _offset: membersPageIndex * PAGE_SIZE
+      })
+    );
+
+    const members = rows || [];
+    const total = Number(members[0]?.total_count || 0);
+    const photos = {};
+
+    await Promise.all(
+      members.filter(m => m.member_photo_path).map(async m => {
+        const { data, error } = await db.storage
+          .from('gora-member-documents')
+          .createSignedUrl(m.member_photo_path, 180);
+
+        if (!error) photos[m.member_id] = data.signedUrl;
+      })
+    );
+
+    const tableRows = members.map(m => {
+      const branch =
+        branches.find(b => b.id === m.branch_id)?.branch_name || '—';
+
+      return `
+        <tr>
+          <td>
+            <div class="member-cell">
+              ${photos[m.member_id]
+                ? `<img class="member-photo" src="${photos[m.member_id]}" alt="">`
+                : `<div class="member-photo">${esc(initials(m.full_name))}</div>`}
+              <div>
+                <b>${esc(m.business_name || m.full_name)}</b>
+                <small>${esc(m.first_name && m.last_name
+                  ? m.first_name + ' ' + m.last_name
+                  : m.full_name)}</small>
+              </div>
+            </div>
+          </td>
+          <td>${esc(m.member_number || '—')}</td>
+          <td>${esc(m.phone || '—')}</td>
+          <td>${esc(branch)}</td>
+          <td>${statusPill(m.status)}</td>
+          <td>
+            <button class="icon-btn open-member"
+              data-id="${m.member_id}">
+              View Profile
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    $('pageContent').innerHTML = `
+      <div class="page-heading">
+        <div>
+          <h2>Active Members</h2>
+          <p>Only approved and active GORA members appear here.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>Members Directory</h3>
+            <p>${number(total)} active members</p>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <input id="activeMemberSearch"
+            type="search"
+            placeholder="Search name, member number or phone"
+            value="${esc(memberSearch)}">
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Member</th>
+                <th>Member number</th>
+                <th>Phone</th>
+                <th>Branch</th>
+                <th>Status</th>
+                <th>Profile</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tableRows || `
+                <tr>
+                  <td colspan="6">
+                    <div class="empty-state">
+                      No active members found.
+                    </div>
+                  </td>
+                </tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pagination">
+          <span>
+            Showing ${total ? membersPageIndex * PAGE_SIZE + 1 : 0}
+            –${Math.min((membersPageIndex + 1) * PAGE_SIZE, total)}
+            of ${number(total)}
+          </span>
+          <div class="pagination-actions">
+            <button class="btn btn-neutral" id="prevActiveMembers"
+              ${membersPageIndex === 0 ? 'disabled' : ''}>
+              Previous
+            </button>
+            <button class="btn btn-neutral" id="nextActiveMembers"
+              ${((membersPageIndex + 1) * PAGE_SIZE >= total) ? 'disabled' : ''}>
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    $('activeMemberSearch').addEventListener('input',
+      debounce(async e => {
+        memberSearch = e.target.value.trim();
+        membersPageIndex = 0;
+        await renderMembersList();
+      }, 300)
+    );
+
+    $('prevActiveMembers').onclick = async () => {
+      membersPageIndex = Math.max(0, membersPageIndex - 1);
+      await renderMembersList();
+    };
+
+    $('nextActiveMembers').onclick = async () => {
+      membersPageIndex++;
+      await renderMembersList();
+    };
+
+    $('pageContent').onclick = async e => {
+      const button = e.target.closest('.open-member');
+      if (!button) return;
+
+      try {
+        if (typeof window.openMemberProfile !== 'function') {
+          throw new Error('Member profile function is unavailable.');
+        }
+
+        await window.openMemberProfile(button.dataset.id);
+      } catch (error) {
+        console.error(error);
+        toast(error.message || 'Unable to open member profile.', 'error');
+      }
+    };
+
+  } catch (error) {
+    console.error('Active members error:', error);
+    $('pageContent').innerHTML = `
+      <div class="warning-box">
+        <b>Active members could not be loaded.</b>
+        <p>${esc(error.message || 'Database request failed.')}</p>
+      </div>
+    `;
+  }
+}
+
 async function renderMembers(){
  $('pageTitle').textContent='Members';$('pageContent').innerHTML='<div class="loading-panel">Loading member records…</div>';
  try{
