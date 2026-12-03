@@ -300,7 +300,7 @@ async function renderMembers(){
   }
 
   try {
-    await window.openMemberProfile(memberId);
+    await openMemberProfile(memberId);
   } catch (error) {
     console.error('View member profile error:', error);
     toast(
@@ -683,7 +683,7 @@ async function contactSelected(channel) {
   }
 }
 
-window.openMemberProfile = async function openMemberProfile(memberId, tab = 'Overview') {
+async function openMemberProfile(memberId, tab = 'Overview') {
  currentProfileId=memberId;currentProfileTab=tab;
  openModal('Member profile','Loading member records…','<div class="loading-panel">Loading member profile, loans and savings…</div>','',true);
  try{
@@ -888,6 +888,7 @@ const financialHistory = [
   $('profileErrorClose').onclick=closeModal;
 }
 }
+ window.openMemberProfile = openMemberProfile;
 function renderProfileModal(){const p=window.__goraMemberProfile;if(!p)return;const m=p.member;const activeRestrictions=p.restrictions.filter(r=>r.is_active&&r.starts_on<=todayLocal()&&(!r.expires_on||r.expires_on>=todayLocal()));const heroPhoto=p.signedDocs.member_photo?`<img src="${p.signedDocs.member_photo}" alt="Member photo">`:`<div class="profile-avatar">${esc(initials(m.full_name))}</div>`;const body=`<div class="profile-hero">${heroPhoto}<div><h2>${esc(m.business_name||m.full_name)}</h2><p>${esc(m.member_number||'Member number pending')} · ${esc(m.phone||'No phone number')}</p><div>${statusPill(m.status)} ${activeRestrictions.length?'<span class="pill restricted">RESTRICTED</span>':''}</div></div><div class="profile-hero-actions">
   ${
     ['SUPER_ADMIN', 'MANAGER', 'LOAN_OFFICER']
