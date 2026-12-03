@@ -300,7 +300,10 @@ async function renderMembers(){
   }
 
   try {
-    await openMemberProfile(memberId);
+if (typeof window.openMemberProfile !== 'function') {
+  throw new Error('Member profile function is not available. Refresh the page.');
+}
+await window.openMemberProfile(memberId);
   } catch (error) {
     console.error('View member profile error:', error);
     toast(
