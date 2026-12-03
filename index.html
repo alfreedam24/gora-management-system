@@ -35,7 +35,28 @@
       <div class="sidebar-brand"><div class="brand-icon brand-small">G</div><div><b>GORA 2.0</b><small>SAVINGS &amp; CREDIT GROUP</small></div></div>
       <div class="sidebar-caption">BUILDING MODULES</div>
       <nav id="navigation" class="navigation">
-        <button class="nav-item active" data-module="Members"><span class="nav-symbol blue">♙</span><span>Members</span><span class="nav-state">NOW</span></button>
+   <button
+  class="nav-item nav-parent"
+  id="membersMenuToggle"
+  type="button"
+  aria-expanded="true"
+  aria-controls="membersSubmenu"
+>
+  <span class="nav-symbol blue">♙</span>
+  <span>Members</span>
+  <span class="nav-chevron">⌄</span>
+</button>
+
+<div class="nav-submenu" id="membersSubmenu">
+  <button
+    class="nav-subitem active"
+    data-module="Members List"
+    type="button"
+  >
+    <span class="nav-subdot"></span>
+    <span>Members List</span>
+  </button>
+</div>
         <button class="nav-item" data-module="Chamas"><span class="nav-symbol teal">♧</span><span>Chamas</span></button>
         <button class="nav-item" data-module="Individual Borrowers"><span class="nav-symbol purple">♧</span><span>Individual borrowers</span></button>
         <div class="nav-section">CREDIT</div>
