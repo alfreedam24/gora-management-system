@@ -365,16 +365,17 @@ return `
 
         <div class="table-wrap">
           <table class="data-table">
-            <thead>
-              <tr>
-                <th>Member</th>
-                <th>Member number</th>
-                <th>Phone</th>
-                <th>Branch</th>
-                <th>Status</th>
-                <th>Profile</th>
-              </tr>
-            </thead>
+            
+<thead>
+  <tr>
+    <th>Member</th>
+    <th>Member number</th>
+    <th>Phone</th>
+    <th>Branch</th>
+    <th>Status</th>
+  </tr>
+</thead>
+
             <tbody>
               ${tableRows || `
                 <tr>
@@ -427,21 +428,31 @@ return `
       await renderMembersList();
     };
 
-    $('pageContent').onclick = async e => {
-      const button = e.target.closest('.open-member');
-      if (!button) return;
+    
+$('pageContent').onclick = async e => {
+  if (e.target.closest('input, button, a, select, textarea')) return;
 
-      try {
-        if (typeof window.openMemberProfile !== 'function') {
-          throw new Error('Member profile function is unavailable.');
-        }
+  const row = e.target.closest('.member-row');
+  if (!row) return;
 
-        await window.openMemberProfile(button.dataset.id);
-      } catch (error) {
-        console.error(error);
-        toast(error.message || 'Unable to open member profile.', 'error');
-      }
-    };
+  try {
+    await openMemberProfile(row.dataset.memberId);
+  } catch (error) {
+    console.error(error);
+    toast(error.message || 'Unable to open member profile.', 'error');
+  }
+};
+
+$('pageContent').onkeydown = async e => {
+  if (!['Enter', ' '].includes(e.key)) return;
+
+  const row = e.target.closest('.member-row');
+  if (!row) return;
+
+  e.preventDefault();
+  await openMemberProfile(row.dataset.memberId);
+};
+
 
   } catch (error) {
     console.error('Active members error:', error);
