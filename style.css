@@ -140,3 +140,49 @@
     grid-column: auto;
   }
 }
+/* MEMBERS MENU */
+
+.nav-parent .nav-chevron {
+  margin-left: auto;
+  font-size: 15px;
+  transition: transform 0.15s ease;
+}
+
+.nav-parent[aria-expanded="false"] .nav-chevron {
+  transform: rotate(-90deg);
+}
+
+.nav-submenu {
+  margin: 0 0 5px 36px;
+  padding-left: 10px;
+  border-left: 1px solid #ffffff2b;
+}
+
+.nav-subitem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #b9cce5;
+  border-radius: 8px;
+  padding: 9px 10px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.nav-subitem:hover,
+.nav-subitem.active {
+  background: #ffffff16;
+  color: #ffffff;
+}
+
+.nav-subdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #69e0d7;
+  flex: 0 0 6px;
+}
