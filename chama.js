@@ -286,85 +286,140 @@ async function openChamaProfile(groupId) {
 
 async function loadChamaMetrics(group) {
   try {
-    const memberships = await safeQuery(db.from('chama_memberships').select('member_id,status')
-      .eq('organization_id', organization.id).eq('group_id', group.id)) || [];
-    const activeMemberCount = memberships.filter(x => x.status === 'ACTIVE').length;
-    const memberIds = [...new Set(memberships.map(x => x.member_id))];
-    // Do not attribute a member's personal savings account to this group.
-    // Group-specific collections are displayed from the Chama collection register.
-    let savingsNet = 0;
-
-    const loans = await safeQuery(
-      db.from('gora2_loan_accounts')
-        .select('id,principal_amount,status,member_id,group_id')
-        .eq('organization_id',organization.id)
-        .eq('group_id',group.id)
+    // 1. Load active group memberships
+    const memberships = await safeQuery(
+      db.from('chama_memberships')
+        .select('member_id')
+        .eq('organization_id', organization.id)
+        .eq('group_id', group.id)
+        .eq('status', 'ACTIVE')
     ) || [];
 
-    const loanIds=loans.map(l=>l.id);
+    const memberIds = [...new Set(memberships.map(x => x.member_id))];
 
-    const repayments=loanIds.length
+    // 2. Calculate savings from posted member deposits and withdrawals
+    let savingsBalance = 0;
+
+    if (memberIds.length) {
+      const accounts = await safeQuery(
+        db.from('savings_accounts')
+          .select('id,member_id')
+          .eq('organization_id', organization.id)
+          .in('member_id', memberIds)
+      ) || [];
+
+      const accountIds = accounts.map(x => x.id);
+
+      if (accountIds.length) {
+        const transactions = await safeQuery(
+          db.from('savings_transactions')
+            .select('savings_account_id,transaction_type,amount,status')
+            .eq('organization_id', organization.id)
+            .in('savings_account_id', accountIds)
+            .eq('status', 'POSTED')
+        ) || [];
+
+        savingsBalance = transactions.reduce((total, tx) => {
+          const amount = Number(tx.amount || 0);
+
+          if (tx.transaction_type === 'DEPOSIT') return total + amount;
+          if (tx.transaction_type === 'WITHDRAWAL') return total - amount;
+
+          return total;
+        }, 0);
+      }
+    }
+
+    // 3. Load group-linked loan accounts
+    const loans = await safeQuery(
+      db.from('gora2_loan_accounts')
+        .select('id,principal_amount,status')
+        .eq('organization_id', organization.id)
+        .eq('group_id', group.id)
+        .in('status', ['OPEN', 'DEFAULTED'])
+    ) || [];
+
+    const loanIds = loans.map(x => x.id);
+
+    // 4. Load posted repayments
+    const repayments = loanIds.length
       ? await safeQuery(
           db.from('gora2_loan_repayments')
-            .select('id,loan_account_id,amount,status,payment_date')
-            .eq('organization_id',organization.id)
-            .in('loan_account_id',loanIds)
-            .eq('status','POSTED')
+            .select('id,amount,payment_date')
+            .eq('organization_id', organization.id)
+            .in('loan_account_id', loanIds)
+            .eq('status', 'POSTED')
         ) || []
       : [];
 
-    const disbursed=loans.reduce(
-      (sum,l)=>sum+Number(l.principal_amount||0),0
-    );
+    const repaymentIds = repayments.map(x => x.id);
 
-    const repaid=repayments.reduce(
-      (sum,r)=>sum+Number(r.amount||0),0
-    );
-
-    const repaymentIds=repayments.map(r=>r.id);
-
-    const allocations=repaymentIds.length
+    // 5. Calculate principal repaid from allocations
+    const allocations = repaymentIds.length
       ? await safeQuery(
           db.from('gora2_loan_allocations')
             .select('repayment_id,principal_amount')
-            .eq('organization_id',organization.id)
-            .in('repayment_id',repaymentIds)
+            .eq('organization_id', organization.id)
+            .in('repayment_id', repaymentIds)
         ) || []
       : [];
 
-    const principalPaid=allocations.reduce(
-      (sum,a)=>sum+Number(a.principal_amount||0),0
+    const principalPaid = allocations.reduce(
+      (sum, row) => sum + Number(row.principal_amount || 0),
+      0
     );
 
-    const outstanding=Math.max(0,disbursed-principalPaid);
+    const disbursed = loans.reduce(
+      (sum, loan) => sum + Number(loan.principal_amount || 0),
+      0
+    );
 
+    const outstanding = Math.max(0, disbursed - principalPaid);
+
+    const totalRepayments = repayments.reduce(
+      (sum, row) => sum + Number(row.amount || 0),
+      0
+    );
+
+    // 6. Calculate this week's registered collections
     const weekStart = chamaWeekStart(new Date());
     const weekEnd = chamaWeekEnd(weekStart);
-    const weeklyRegister = await safeQuery(db.from('chama_collection_entries')
-      .select('collection_type,amount,status').eq('organization_id', organization.id)
-      .eq('group_id', group.id).gte('collection_date', weekStart).lte('collection_date', weekEnd)
-      .in('status', ['RECORDED','POSTED'])) || [];
-    const weeklySavings = weeklyRegister.filter(t => t.collection_type === 'SAVINGS')
-      .reduce((sum,t) => sum + Number(t.amount || 0), 0);
-    const allGroupRegister = await safeQuery(db.from('chama_collection_entries')
-      .select('collection_type,amount,status').eq('organization_id', organization.id)
-      .eq('group_id', group.id).in('status', ['RECORDED','POSTED'])) || [];
-    savingsNet = allGroupRegister.filter(t => t.collection_type === 'SAVINGS')
-      .reduce((sum,t) => sum + Number(t.amount || 0), 0);
-    const weeklyRepayments = repayments.filter(r => r.payment_date >= weekStart && r.payment_date <= weekEnd)
-      .reduce((s,r)=>s+Number(r.amount||0),0);
 
-    $('chamaMetricMembers').textContent = number(activeMemberCount);
-    $('chamaMetricSavings').textContent = chamaMoney(savingsNet);
+    const weeklyEntries = await safeQuery(
+      db.from('chama_collection_entries')
+        .select('collection_type,amount,status')
+        .eq('organization_id', organization.id)
+        .eq('group_id', group.id)
+        .gte('collection_date', weekStart)
+        .lte('collection_date', weekEnd)
+        .in('status', ['RECORDED', 'POSTED'])
+    ) || [];
+
+    const weeklySavings = weeklyEntries
+      .filter(x => x.collection_type === 'SAVINGS')
+      .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+
+    const weeklyRepayments = repayments
+      .filter(x =>
+        x.payment_date >= weekStart &&
+        x.payment_date <= weekEnd
+      )
+      .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+
+    // 7. Update dashboard metrics
+    $('chamaMetricMembers').textContent = number(memberIds.length);
+    $('chamaMetricSavings').textContent = chamaMoney(savingsBalance);
     $('chamaMetricDisbursed').textContent = chamaMoney(disbursed);
-    $('chamaMetricRepayments').textContent = chamaMoney(repaid);
+    $('chamaMetricRepayments').textContent = chamaMoney(totalRepayments);
     $('chamaMetricOutstanding').textContent = chamaMoney(outstanding);
-    $('chamaMetricWeekly').textContent = chamaMoney(weeklySavings + weeklyRepayments);
+    $('chamaMetricWeekly').textContent =
+      chamaMoney(weeklySavings + weeklyRepayments);
+
   } catch (error) {
-    console.warn('Chama metrics could not be loaded:', error);
+    console.error('Chama metrics error:', error);
+    toast('Unable to calculate Chama financial metrics.');
   }
 }
-
 function openEditChama(g) {
   const body = `<form id="editChamaForm"><div class="form-grid">
     <label class="form-field">Group name *<input name="group_name" required value="${esc(g.group_name)}"></label>
