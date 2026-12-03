@@ -493,196 +493,82 @@ async function renderMembers(){
   document.querySelectorAll('.member-select').forEach(el=>el.onchange=()=>{el.checked?selectedMemberIds.add(el.dataset.id):selectedMemberIds.delete(el.dataset.id);});
   
 
-        $('submitRegistration').onclick = async () => {
-  const form = $('memberRegistrationForm');
-  if (!form.reportValidity()) return;
-
-  const data = getFormData(form);
-  const feeAmount = Number(data.registration_fee_amount);
-  const feePaidOn = data.registration_fee_paid_on || todayLocal();
-  const feeMethod = data.registration_fee_payment_method || 'CASH';
-  const feeReference = (data.registration_fee_reference || '').trim();
-
-  if (!Number.isFinite(feeAmount) || feeAmount <= 0) {
-    toast('Enter a registration fee greater than zero.', 'error');
-    return;
-  }
-
-  if (['MPESA', 'BANK'].includes(feeMethod) && !feeReference) {
-    toast('Enter the M-Pesa or bank payment reference.', 'error');
-    return;
-  }
-
-  const first = safeName(data.first_name);
-  const last = safeName(data.last_name);
-  const business = safeName(data.business_name);
-
-  if (!(first && last) && !business) {
-    toast('Enter first and last name, or a business name.', 'error');
-    return;
-  }
-
-  const custom = {};
-  customFields.forEach(f => {
-    const el = form.elements[f.field_key] ||
-      form.elements[`custom_${f.field_key}`];
-
-    if (f.field_type === 'checkbox') {
-      custom[f.field_key] = !!el?.checked;
-    } else if (el && el.value !== '') {
-      custom[f.field_key] = el.value;
-    }
+function debounce(fn,ms){let timer;return(...args)=>{clearTimeout(timer);timer=setTimeout(()=>fn(...args),ms);};}
+function openModal(title,subtitle,body,footer='',wide=false){const root=$('modalRoot');root.innerHTML=`<div class="modal-backdrop" id="modalBackdrop"><section class="modal ${wide?'modal-wide':''}" role="dialog" aria-modal="true"><header class="modal-header"><div><h2>${esc(title)}</h2>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div><button class="modal-close" id="modalClose" type="button" aria-label="Close">×</button></header><div class="modal-body">${body}</div>${footer?`<footer class="modal-footer">${footer}</footer>`:''}</section></div>`;$('modalClose').onclick=closeModal;$('modalBackdrop').addEventListener('click',(e)=>{if(e.target.id==='modalBackdrop')closeModal();});}
+function closeModal(){$('modalRoot').innerHTML='';}
+function field(label,name,type='text',value='',options={}){const required=options.required?'required':'';const full=options.full?'full-span':'';const placeholder=options.placeholder?`placeholder="${esc(options.placeholder)}"`:'';if(type==='select')return `<div class="form-field ${full}"><label>${esc(label)}<select name="${esc(name)}" ${required}>${(options.choices||[]).map(o=>`<option value="${esc(o.value)}" ${String(o.value)===String(value)?'selected':''}>${esc(o.label)}</option>`).join('')}</select></label></div>`;if(type==='textarea')return `<div class="form-field ${full}"><label>${esc(label)}<textarea name="${esc(name)}" rows="3" ${required} ${placeholder}>${esc(value)}</textarea></label></div>`;return `<div class="form-field ${full}"><label>${esc(label)}<input name="${esc(name)}" type="${type}" value="${esc(value)}" ${required} ${placeholder} ${options.accept?`accept="${options.accept}"`:''} ${options.className?`class="${options.className}"`:''}></label></div>`;}
+function getFormData(form){return Object.fromEntries(new FormData(form).entries());}
+function customFieldInput(f,value=''){if(f.field_type==='select'){const opts=(f.options||[]).map(x=>typeof x==='string'?{value:x,label:x}:x);return field(f.label,f.field_key,'select',value,{required:f.is_required,choices:[{value:'',label:'Select…'},...opts]});}if(f.field_type==='checkbox')return `<div class="form-field"><label class="check-row"><input type="checkbox" name="custom_${esc(f.field_key)}" ${f.is_required?'required':''} ${value==='true'||value===true?'checked':''}> ${esc(f.label)}${f.is_required?' *':''}</label></div>`;return field(f.label,f.field_key,f.field_type==='number'?'number':f.field_type==='date'?'date':'text',value,{required:f.is_required});}
+function fileDocField(label,name){return `<div class="form-field"><label>${esc(label)}<input class="file-input" type="file" name="${name}" accept="image/jpeg,image/png,image/webp"></label><small class="small-note">Optional · JPG, PNG or WebP · max 5 MB</small></div>`;}
+function openRegistrationModal(){
+ const branchChoices=[{value:'',label:'Choose branch (optional)'},...branches.map(b=>({value:b.id,label:b.branch_name}))];
+ const chamaChoices=[{value:'',label:'No chama / assign later'},...chamas.map(g=>({value:g.id,label:g.group_name}))];
+ const officerChoices=[{value:'',label:'Unassigned'},...loanOfficers.map(o=>({value:o.id,label:o.full_name}))];
+ const body=`<form id="memberRegistrationForm"><div class="form-section"><h4>Borrower identity</h4><p>Enter both first and last name, or enter a business name.</p></div><div class="form-grid">${field('Title','title','select','',{choices:[{value:'',label:'Select title'},{value:'Mr',label:'Mr'},{value:'Mrs',label:'Mrs'},{value:'Ms',label:'Ms'},{value:'Miss',label:'Miss'},{value:'Dr',label:'Dr'},{value:'Other',label:'Other'}]})}${field('First name','first_name')}${field('Last name','last_name')}${field('Business name','business_name')}${field('Mobile / phone','phone','tel','')}${field('Email address','email','email')}${field('Date of birth','date_of_birth','date')}${field('Gender','gender','select','',{choices:[{value:'',label:'Select gender'},{value:'FEMALE',label:'Female'},{value:'MALE',label:'Male'},{value:'OTHER',label:'Other'},{value:'PREFER_NOT_TO_SAY',label:'Prefer not to say'}]})}${field('National ID number','national_id')}${field('Address','address','text','',{full:true})}${field('County','county')}${field('Town','town')}${field('Estate / village','estate')}${field('Occupation','occupation')}${field('Income source','income_source')}${field('Description / notes','description','textarea','',{full:true})}</div><div class="form-section"><h4>Branch, chama &amp; officer</h4><p>Optional assignments can be updated later by an authorised manager.</p></div><div class="form-grid">${field('Branch','branch_id','select',branches[0]?.id||'',{choices:branchChoices})}${field('Chama','chama_group_id','select','',{choices:chamaChoices})}${field('Loan officer','loan_officer_id','select','',{choices:officerChoices})}${field('Registration fee amount (KES)','registration_fee_amount','number','400',{required:true})}
+${field('Payment date','registration_fee_paid_on','date',todayLocal(),{required:true})}
+${field('Payment method','registration_fee_payment_method','select','CASH',{required:true,choices:[{value:'CASH',label:'Cash'},{value:'MPESA',label:'M-Pesa'},{value:'BANK',label:'Bank'}]})}
+${field('Registration fee reference','registration_fee_reference','text','')}</div><div class="form-section"><h4>Next of kin</h4><p>Optional contact information.</p></div><div class="form-grid">${field('Next-of-kin full name','next_of_kin_name')}${field('Relationship','next_of_kin_relationship')}${field('Next-of-kin phone','next_of_kin_phone','tel')}</div><div class="form-section"><h4>Documents &amp; photos</h4><p>Documents are stored in a private GORA bucket.</p></div><div class="form-grid">${fileDocField('Borrower photo','member_photo')}${fileDocField('ID front','id_front')}${fileDocField('ID back','id_back')}${fileDocField('Next-of-kin photo','next_of_kin_photo')}</div><div class="form-section"><h4>Additional files</h4><p>Optional supporting documents (PDF, Word, Excel, text or image) · max 10 MB each.</p></div><div class="form-field full-span"><label>Attach files<input class="file-input" type="file" name="other_files" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,image/jpeg,image/png,image/webp"></label></div>${customFields.length?`<div class="form-section"><h4>Custom fields</h4><p>Fields configured by GORA management.</p></div><div class="form-grid">${customFields.map(f=>customFieldInput(f)).join('')}</div>`:''}<div class="form-section"><h4>Member declarations</h4><p>Confirm these with the member before registration.</p></div><label class="check-row"><input type="checkbox" name="savings_agreement_accepted" required> Member has accepted the savings agreement.</label><label class="check-row"><input type="checkbox" name="information_declaration_accepted" required> Member confirms the information provided is correct.</label></form>`;
+ openModal('Register new member','Create a borrower record in GORA 2.0',body,`<button class="btn btn-neutral" id="cancelRegistration">Cancel</button><button class="btn btn-primary" id="submitRegistration">Save member</button>`,true);
+ $('cancelRegistration').onclick=closeModal;
+ $('submitRegistration').onclick=async()=>{
+  const form=$('memberRegistrationForm');
+  if(!form.reportValidity())return;
+  const data=getFormData(form);
+  const feeAmount=Number(data.registration_fee_amount);
+  const feePaidOn=data.registration_fee_paid_on||todayLocal();
+  const feeMethod=data.registration_fee_payment_method||'CASH';
+  const feeReference=(data.registration_fee_reference||'').trim();
+  if(!Number.isFinite(feeAmount)||feeAmount<=0){toast('Enter a registration fee greater than zero.','error');return;}
+  if(['MPESA','BANK'].includes(feeMethod)&&!feeReference){toast('Enter the M-Pesa or bank payment reference.','error');return;}
+  const first=safeName(data.first_name),last=safeName(data.last_name),business=safeName(data.business_name);
+  if(!(first&&last)&&!business){toast('Enter first and last name, or a business name.','error');return;}
+  const custom={};
+  customFields.forEach(f=>{
+   const el=form.elements[f.field_key]||form.elements[`custom_${f.field_key}`];
+   if(f.field_type==='checkbox')custom[f.field_key]=!!el?.checked;
+   else if(el&&el.value!=='')custom[f.field_key]=el.value;
   });
-
-  const memberId = crypto.randomUUID();
-  const applicationId = crypto.randomUUID();
-  const uploadedPaths = [];
-
-  const payload = {
-    ...data,
-    registration_fee_amount: feeAmount,
-    registration_fee_reference: feeReference || null,
-    custom_field_values: custom,
-    savings_agreement_accepted:
-      !!form.elements.savings_agreement_accepted.checked,
-    information_declaration_accepted:
-      !!form.elements.information_declaration_accepted.checked
-  };
-
-  delete payload.member_photo;
-  delete payload.id_front;
-  delete payload.id_back;
-  delete payload.next_of_kin_photo;
-  delete payload.other_files;
-
-  payload.branch_id = payload.branch_id || null;
-  payload.chama_group_id = payload.chama_group_id || null;
-  payload.loan_officer_id = payload.loan_officer_id || null;
-
-  try {
-    const button = $('submitRegistration');
-    button.disabled = true;
-    button.textContent = 'Submitting application…';
-
-    // Upload the four core image documents.
-    const coreFiles = [
-      ['member_photo', 'member-photo', 'member_photo_path'],
-      ['id_front', 'id-front', 'national_id_front_path'],
-      ['id_back', 'id-back', 'national_id_back_path'],
-      ['next_of_kin_photo', 'next-of-kin-photo', 'next_of_kin_photo_path']
-    ];
-
-    for (const [inputName, base, payloadField] of coreFiles) {
-      const file = form.elements[inputName]?.files?.[0];
-      if (!file) continue;
-
-      const path = await uploadMemberDocument(memberId, base, file);
-      uploadedPaths.push(path);
-      payload[payloadField] = path;
-    }
-
-    // Upload supporting documents to the proposed member folder.
-    // Their database metadata is saved by the verification RPC later.
-    const pendingDocuments = [];
-    const otherFiles = Array.from(form.elements.other_files?.files || []);
-
-    const allowedTypes = new Set([
-      'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'application/vnd.ms-excel',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'text/plain',
-      'image/jpeg',
-      'image/png',
-      'image/webp'
-    ]);
-
-    for (const file of otherFiles) {
-      if (file.size > 10 * 1024 * 1024) {
-        throw new Error(`${file.name} exceeds the 10 MB limit.`);
-      }
-
-      if (!allowedTypes.has(file.type)) {
-        throw new Error(`Unsupported file type: ${file.name}`);
-      }
-
-      const extension = (file.name.split('.').pop() || 'file')
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, '')
-        .slice(0, 8) || 'file';
-
-      const path =
-        `${organization.id}/${memberId}/attachment-${crypto.randomUUID()}.${extension}`;
-
-      const { error: uploadError } = await db.storage
-        .from('gora-member-documents')
-        .upload(path, file, {
-          upsert: false,
-          contentType: file.type
-        });
-
-      if (uploadError) throw uploadError;
-
-      uploadedPaths.push(path);
-
-      pendingDocuments.push({
-        original_filename: file.name,
-        storage_path: path,
-        mime_type: file.type,
-        file_size: file.size
-      });
-    }
-
-    payload.pending_documents = pendingDocuments;
-
-    const { error } = await db.rpc(
-      'gora_member_registration_submit',
-      {
-        _application_id: applicationId,
-        _proposed_member_id: memberId,
-        _organization_id: organization.id,
-        _payload: payload,
-        _fee_amount: feeAmount,
-        _payment_method: feeMethod,
-        _reference_number: feeReference || null,
-        _paid_on: feePaidOn,
-        _notes: 'Member registration application'
-      }
-    );
-
-    if (error) throw error;
-
-    closeModal();
-    membersPageIndex = 0;
-    await renderMembers();
-
-    toast(
-      'Application submitted. Awaiting registration fee verification.',
-      'success'
-    );
-
-  } catch (err) {
-    // Remove uploaded files if the application could not be submitted.
-    if (uploadedPaths.length) {
-      try {
-        await db.storage
-          .from('gora-member-documents')
-          .remove(uploadedPaths);
-      } catch (cleanupError) {
-        console.warn('Uploaded-file cleanup needs review:', cleanupError);
-      }
-    }
-
-    const button = $('submitRegistration');
-    if (button) {
-      button.disabled = false;
-      button.textContent = 'Save member';
-    }
-
-    toast(err.message || 'Registration application failed.', 'error');
+  const memberId=crypto.randomUUID(),applicationId=crypto.randomUUID(),uploadedPaths=[];
+  const payload={...data,registration_fee_amount:feeAmount,registration_fee_reference:feeReference||null,custom_field_values:custom,savings_agreement_accepted:!!form.elements.savings_agreement_accepted.checked,information_declaration_accepted:!!form.elements.information_declaration_accepted.checked};
+  delete payload.member_photo;delete payload.id_front;delete payload.id_back;delete payload.next_of_kin_photo;delete payload.other_files;
+  payload.branch_id=payload.branch_id||null;payload.chama_group_id=payload.chama_group_id||null;payload.loan_officer_id=payload.loan_officer_id||null;
+  try{
+   const button=$('submitRegistration');button.disabled=true;button.textContent='Submitting application…';
+   const coreFiles=[['member_photo','member-photo','member_photo_path'],['id_front','id-front','national_id_front_path'],['id_back','id-back','national_id_back_path'],['next_of_kin_photo','next-of-kin-photo','next_of_kin_photo_path']];
+   for(const [inputName,base,payloadField] of coreFiles){
+    const file=form.elements[inputName]?.files?.[0];if(!file)continue;
+    const path=await uploadMemberDocument(memberId,base,file);uploadedPaths.push(path);payload[payloadField]=path;
+   }
+   const pendingDocuments=[],otherFiles=Array.from(form.elements.other_files?.files||[]);
+   const allowedTypes=new Set(['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/plain','image/jpeg','image/png','image/webp']);
+   for(const file of otherFiles){
+    if(file.size>10*1024*1024)throw new Error(`${file.name} exceeds the 10 MB limit.`);
+    if(!allowedTypes.has(file.type))throw new Error(`Unsupported file type: ${file.name}`);
+    const extension=(file.name.split('.').pop()||'file').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,8)||'file';
+    const path=`${organization.id}/${memberId}/attachment-${crypto.randomUUID()}.${extension}`;
+    const {error:uploadError}=await db.storage.from('gora-member-documents').upload(path,file,{upsert:false,contentType:file.type});
+    if(uploadError)throw uploadError;
+    uploadedPaths.push(path);
+    pendingDocuments.push({original_filename:file.name,storage_path:path,mime_type:file.type,file_size:file.size});
+   }
+   payload.pending_documents=pendingDocuments;
+   const {error}=await db.rpc('gora_member_registration_submit',{_application_id:applicationId,_proposed_member_id:memberId,_organization_id:organization.id,_payload:payload,_fee_amount:feeAmount,_payment_method:feeMethod,_reference_number:feeReference||null,_paid_on:feePaidOn,_notes:'Member registration application'});
+   if(error)throw error;
+   closeModal();membersPageIndex=0;await renderMembers();
+   toast('Application submitted. Awaiting registration fee verification.','success');
+  }catch(err){
+   if(uploadedPaths.length){
+    try{await db.storage.from('gora-member-documents').remove(uploadedPaths);}
+    catch(cleanupError){console.warn('Uploaded-file cleanup needs review:',cleanupError);}
+   }
+   const button=$('submitRegistration');
+   if(button){button.disabled=false;button.textContent='Save member';}
+   toast(err.message||'Registration application failed.','error');
   }
-};
+ };
+}
+
+        
 
 async function uploadMemberDocument(memberId,base,file){if(file.size>5*1024*1024)throw new Error(`${file.name} is over the 5 MB limit.`);const mimeMap={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};const ext=mimeMap[file.type];if(!ext)throw new Error('Use a JPG, PNG or WebP image.');const path=`${organization.id}/${memberId}/${base}.${ext}`;const {error}=await db.storage.from('gora-member-documents').upload(path,file,{upsert:false,contentType:file.type});if(error)throw error;return path;}
 async function saveGeneralMemberDocument(memberId,file,documentType='OTHER'){
