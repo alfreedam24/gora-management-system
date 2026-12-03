@@ -430,29 +430,7 @@ async function renderMembersList() {
     };
 
     
-$('pageContent').onclick = async e => {
-  if (e.target.closest('input, button, a, select, textarea')) return;
 
-  const row = e.target.closest('.member-row');
-  if (!row) return;
-
-  try {
-    await window.openMemberProfile(row.dataset.memberId);
-  } catch (error) {
-    console.error(error);
-    toast(error.message || 'Unable to open member profile.', 'error');
-  }
-};
-
-$('pageContent').onkeydown = async e => {
-  if (!['Enter', ' '].includes(e.key)) return;
-
-  const row = e.target.closest('.member-row');
-  if (!row) return;
-
-  e.preventDefault();
-  await window.openMemberProfile(row.dataset.memberId);
-};
 
 
   } catch (error) {
@@ -536,33 +514,7 @@ $('pageContent').onclick = async (e) => {
     await window.openMemberProfile(memberId);
   } catch (error) {
     console.error('Open member profile error:', error);
-    toast(
-      error.message || 'Unable to open member profile.',
-      'error'
-    );
-  }
-};
-
-  $('emailSelectedBtn').onclick=()=>contactSelected('email');$('smsSelectedBtn').onclick=()=>contactSelected('sms');$('whatsappSelectedBtn').onclick = () =>
-  contactSelected('whatsapp');
- }catch(err){$('pageContent').innerHTML=`<div class="warning-box"><b>Members could not be loaded.</b><br>${esc(err.message||'Database request failed')}<br><br>Check your staff role and the Supabase connection, then refresh.</div>`;}
-}
-function debounce(fn,ms){let timer;return(...args)=>{clearTimeout(timer);timer=setTimeout(()=>fn(...args),ms);};}
-function openModal(title,subtitle,body,footer='',wide=false){const root=$('modalRoot');root.innerHTML=`<div class="modal-backdrop" id="modalBackdrop"><section class="modal ${wide?'modal-wide':''}" role="dialog" aria-modal="true"><header class="modal-header"><div><h2>${esc(title)}</h2>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div><button class="modal-close" id="modalClose" type="button" aria-label="Close">×</button></header><div class="modal-body">${body}</div>${footer?`<footer class="modal-footer">${footer}</footer>`:''}</section></div>`;$('modalClose').onclick=closeModal;$('modalBackdrop').addEventListener('click',(e)=>{if(e.target.id==='modalBackdrop')closeModal();});}
-function closeModal(){$('modalRoot').innerHTML='';}
-function field(label,name,type='text',value='',options={}){const required=options.required?'required':'';const full=options.full?'full-span':'';const placeholder=options.placeholder?`placeholder="${esc(options.placeholder)}"`:'';if(type==='select')return `<div class="form-field ${full}"><label>${esc(label)}<select name="${esc(name)}" ${required}>${(options.choices||[]).map(o=>`<option value="${esc(o.value)}" ${String(o.value)===String(value)?'selected':''}>${esc(o.label)}</option>`).join('')}</select></label></div>`;if(type==='textarea')return `<div class="form-field ${full}"><label>${esc(label)}<textarea name="${esc(name)}" rows="3" ${required} ${placeholder}>${esc(value)}</textarea></label></div>`;return `<div class="form-field ${full}"><label>${esc(label)}<input name="${esc(name)}" type="${type}" value="${esc(value)}" ${required} ${placeholder} ${options.accept?`accept="${options.accept}"`:''} ${options.className?`class="${options.className}"`:''}></label></div>`;}
-function getFormData(form){return Object.fromEntries(new FormData(form).entries());}
-function customFieldInput(f,value=''){if(f.field_type==='select'){const opts=(f.options||[]).map(x=>typeof x==='string'?{value:x,label:x}:x);return field(f.label,f.field_key,'select',value,{required:f.is_required,choices:[{value:'',label:'Select…'},...opts]});}if(f.field_type==='checkbox')return `<div class="form-field"><label class="check-row"><input type="checkbox" name="custom_${esc(f.field_key)}" ${f.is_required?'required':''} ${value==='true'||value===true?'checked':''}> ${esc(f.label)}${f.is_required?' *':''}</label></div>`;return field(f.label,f.field_key,f.field_type==='number'?'number':f.field_type==='date'?'date':'text',value,{required:f.is_required});}
-function fileDocField(label,name){return `<div class="form-field"><label>${esc(label)}<input class="file-input" type="file" name="${name}" accept="image/jpeg,image/png,image/webp"></label><small class="small-note">Optional · JPG, PNG or WebP · max 5 MB</small></div>`;}function openRegistrationModal(){
- const branchChoices=[{value:'',label:'Choose branch (optional)'},...branches.map(b=>({value:b.id,label:b.branch_name}))];
- const chamaChoices=[{value:'',label:'No chama / assign later'},...chamas.map(g=>({value:g.id,label:g.group_name}))];
- const officerChoices=[{value:'',label:'Unassigned'},...loanOfficers.map(o=>({value:o.id,label:o.full_name}))];
- const body=`<form id="memberRegistrationForm"><div class="form-section"><h4>Borrower identity</h4><p>Enter both first and last name, or enter a business name.</p></div><div class="form-grid">${field('Title','title','select','',{choices:[{value:'',label:'Select title'},{value:'Mr',label:'Mr'},{value:'Mrs',label:'Mrs'},{value:'Ms',label:'Ms'},{value:'Miss',label:'Miss'},{value:'Dr',label:'Dr'},{value:'Other',label:'Other'}]})}${field('First name','first_name')}${field('Last name','last_name')}${field('Business name','business_name')}${field('Mobile / phone','phone','tel','')}${field('Email address','email','email')}${field('Date of birth','date_of_birth','date')}${field('Gender','gender','select','',{choices:[{value:'',label:'Select gender'},{value:'FEMALE',label:'Female'},{value:'MALE',label:'Male'},{value:'OTHER',label:'Other'},{value:'PREFER_NOT_TO_SAY',label:'Prefer not to say'}]})}${field('National ID number','national_id')}${field('Address','address','text','',{full:true})}${field('County','county')}${field('Town','town')}${field('Estate / village','estate')}${field('Occupation','occupation')}${field('Income source','income_source')}${field('Description / notes','description','textarea','',{full:true})}</div><div class="form-section"><h4>Branch, chama &amp; officer</h4><p>Optional assignments can be updated later by an authorised manager.</p></div><div class="form-grid">${field('Branch','branch_id','select',branches[0]?.id||'',{choices:branchChoices})}${field('Chama','chama_group_id','select','',{choices:chamaChoices})}${field('Loan officer','loan_officer_id','select','',{choices:officerChoices})}${field('Registration fee amount (KES)','registration_fee_amount','number','400',{required:true})}
-${field('Payment date','registration_fee_paid_on','date',todayLocal(),{required:true})}
-${field('Payment method','registration_fee_payment_method','select','CASH',{required:true,choices:[{value:'CASH',label:'Cash'},{value:'MPESA',label:'M-Pesa'},{value:'BANK',label:'Bank'}]})}
-${field('Registration fee reference','registration_fee_reference','text','')}</div><div class="form-section"><h4>Next of kin</h4><p>Optional contact information.</p></div><div class="form-grid">${field('Next-of-kin full name','next_of_kin_name')}${field('Relationship','next_of_kin_relationship')}${field('Next-of-kin phone','next_of_kin_phone','tel')}</div><div class="form-section"><h4>Documents &amp; photos</h4><p>Documents are stored in a private GORA bucket.</p></div><div class="form-grid">${fileDocField('Borrower photo','member_photo')}${fileDocField('ID front','id_front')}${fileDocField('ID back','id_back')}${fileDocField('Next-of-kin photo','next_of_kin_photo')}</div><div class="form-section"><h4>Additional files</h4><p>Optional supporting documents (PDF, Word, Excel, text or image) · max 10 MB each.</p></div><div class="form-field full-span"><label>Attach files<input class="file-input" type="file" name="other_files" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,image/jpeg,image/png,image/webp"></label></div>${customFields.length?`<div class="form-section"><h4>Custom fields</h4><p>Fields configured by GORA management.</p></div><div class="form-grid">${customFields.map(f=>customFieldInput(f)).join('')}</div>`:''}<div class="form-section"><h4>Member declarations</h4><p>Confirm these with the member before registration.</p></div><label class="check-row"><input type="checkbox" name="savings_agreement_accepted" required> Member has accepted the savings agreement.</label><label class="check-row"><input type="checkbox" name="information_declaration_accepted" required> Member confirms the information provided is correct.</label></form>`;
- openModal('Register new member','Create a borrower record in GORA 2.0',body,`<button class="btn btn-neutral" id="cancelRegistration">Cancel</button><button class="btn btn-primary" id="submitRegistration">Save member</button>`,true);
- $('cancelRegistration').onclick=closeModal;
+ 
         $('submitRegistration').onclick = async () => {
   const form = $('memberRegistrationForm');
   if (!form.reportValidity()) return;
