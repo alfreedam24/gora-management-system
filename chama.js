@@ -492,23 +492,146 @@ async function rejectChama(groupId) {
 async function renderChamaMembers(g) {
   const target = $('chamaProfileContent');
   if (!target) return;
-  target.innerHTML = `<div class="module-header"><h3>Group members</h3><button class="btn btn-primary" id="chamaAddMember" type="button">+ Add existing member</button></div><p>Loading members…</p>`;
+
+  target.innerHTML = `
+    <div class="module-header">
+      <h3>Group members</h3>
+      <button class="btn btn-primary" id="chamaAddMember" type="button">
+        + Add existing member
+      </button>
+    </div>
+    <p>Loading members...</p>
+  `;
+
   $('chamaAddMember').onclick = () => openAddChamaMember(g);
+
   try {
-    const links = await safeQuery(db.from('chama_memberships').select('id,member_id,joined_at,status')
-      .eq('organization_id',organization.id).eq('group_id',g.id).order('created_at',{ascending:false})) || [];
-    const ids = [...new Set(links.map(x=>x.member_id))];
-    const members = ids.length ? await safeQuery(db.from('members').select('id,member_number,full_name,phone,status')
-      .eq('organization_id',organization.id).in('id',ids)) || [] : [];
-    const map = Object.fromEntries(members.map(m=>[m.id,m]));
-    target.innerHTML = `<div class="module-header"><h3>Group members (${links.filter(x=>x.status==='ACTIVE').length})</h3><button class="btn btn-primary" id="chamaAddMember" type="button">+ Add existing member</button></div>
-      <div class="table-wrap"><table class="data-table"><thead><tr><th>Member</th><th>Phone</th><th>Member status</th><th>Group status</th><th>Joined</th><th>Action</th></tr></thead><tbody>
-      ${links.map(l=>{const m=map[l.member_id]||{};return `<tr><td>${esc(m.full_name||'Member')}<small>${esc(m.member_number||'')}</small></td><td>${esc(m.phone||'—')}</td><td>${statusPill(m.status||'—')}</td><td>${statusPill(l.status)}</td><td>${chamaDate(l.joined_at)}</td><td>${l.status==='ACTIVE'?`<button class="btn btn-soft btn-sm" data-chama-remove="${esc(l.id)}" type="button">Remove / transfer</button>`:'—'}</td></tr>`}).join('')}
-      </tbody></table></div>`;
+    const links = await safeQuery(
+      db.from('chama_memberships')
+        .select('id,member_id,joined_at,status')
+        .eq('organization_id', organization.id)
+        .eq('group_id', g.id)
+        .order('created_at', { ascending: false })
+    ) || [];
+
+    const ids = [...new Set(links.map(x => x.member_id))];
+
+    const members = ids.length
+      ? await safeQuery(
+          db.from('members')
+            .select('id,member_number,full_name,phone,status')
+            .eq('organization_id', organization.id)
+            .in('id', ids)
+        ) || []
+      : [];
+
+    const memberMap = Object.fromEntries(
+      members.map(m => [m.id, m])
+    );
+
+    const activeLinks = links.filter(x => x.status === 'ACTIVE');
+    const exitedLinks = links.filter(x => x.status === 'EXITED');
+
+    const renderRows = rows => rows.map(link => {
+      const member = memberMap[link.member_id] || {};
+
+      return `
+        <tr>
+          <td>
+            <strong>${esc(member.full_name || 'Member')}</strong>
+            <small>${esc(member.member_number || '')}</small>
+          </td>
+          <td>${esc(member.phone || '—')}</td>
+          <td>${statusPill(member.status || '—')}</td>
+          <td>${chamaDate(link.joined_at)}</td>
+          <td>
+            ${link.status === 'ACTIVE'
+              ? `<button class="btn btn-soft btn-sm"
+                   data-chama-remove="${esc(link.id)}"
+                   type="button">Remove / transfer</button>`
+              : 'Exited'}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    target.innerHTML = `
+      <div class="module-header">
+        <h3>Active members (${activeLinks.length})</h3>
+        <button class="btn btn-primary" id="chamaAddMember" type="button">
+          + Add existing member
+        </button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>Phone</th>
+              <th>Member status</th>
+              <th>Joined</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${renderRows(activeLinks) ||
+              '<tr><td colspan="5">No active members.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+      <details style="margin-top:20px">
+        <summary>
+          Membership history (${exitedLinks.length} exited)
+        </summary>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Member</th>
+                <th>Phone</th>
+                <th>Member status</th>
+                <th>Joined</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${exitedLinks.map(link => {
+                const member = memberMap[link.member_id] || {};
+                return `
+                  <tr>
+                    <td>
+                      ${esc(member.full_name || 'Member')}
+                      <small>${esc(member.member_number || '')}</small>
+                    </td>
+                    <td>${esc(member.phone || '—')}</td>
+                    <td>${statusPill(member.status || '—')}</td>
+                    <td>${chamaDate(link.joined_at)}</td>
+                    <td>Exited</td>
+                  </tr>
+                `;
+              }).join('') ||
+                '<tr><td colspan="5">No exited memberships.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    `;
+
     $('chamaAddMember').onclick = () => openAddChamaMember(g);
-    target.querySelectorAll('[data-chama-remove]').forEach(btn=>btn.onclick=()=>openRemoveTransfer(g,btn.getAttribute('data-chama-remove')));
-  } catch(error) {
-    target.innerHTML = `<div class="error-box">Could not load members: ${chamaSafeError(error)}</div>`;
+
+    target.querySelectorAll('[data-chama-remove]').forEach(button => {
+      button.onclick = () =>
+        openRemoveTransfer(g, button.getAttribute('data-chama-remove'));
+    });
+
+  } catch (error) {
+    target.innerHTML = `
+      <div class="error-box">
+        Unable to load members: ${chamaSafeError(error)}
+      </div>
+    `;
   }
 }
 
