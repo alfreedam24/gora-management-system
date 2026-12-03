@@ -115,11 +115,7 @@ $('navigation').addEventListener('click', async (e) => {
     x.classList.toggle('active', x === button)
   );
 
-  $('sidebar').classList.remove('open');
-
-  const moduleName = button.dataset.module;
-  $('pageTitle').textContent = moduleName;
-
+  
   if (
   moduleName === 'Members' ||
   moduleName === 'Members List'
