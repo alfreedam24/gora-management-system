@@ -308,36 +308,37 @@ async function renderMembersList() {
       })
     );
 
+    
     const tableRows = members.map(m => {
       const branch =
         branches.find(b => b.id === m.branch_id)?.branch_name || '—';
 
-      
-return `
-  <tr class="member-row"
-      data-member-id="${m.member_id}"
-      tabindex="0"
-      role="button"
-      aria-label="Open ${esc(m.full_name)} profile">
-    <td>
-      <div class="member-cell">
-        ${photos[m.member_id]
-          ? `<img class="member-photo" src="${photos[m.member_id]}" alt="">`
-          : `<div class="member-photo">${esc(initials(m.full_name))}</div>`}
-        <div>
-          <b>${esc(m.business_name || m.full_name)}</b>
-          <small>${esc(m.first_name && m.last_name
-            ? m.first_name + ' ' + m.last_name
-            : m.full_name)}</small>
-        </div>
-      </div>
-    </td>
-    <td>${esc(m.member_number || '—')}</td>
-    <td>${esc(m.phone || '—')}</td>
-    <td>${esc(branch)}</td>
-    <td>${statusPill(m.status)}</td>
-  </tr>
-`;
+      return `
+        <tr class="member-row"
+            data-member-id="${m.member_id}"
+            tabindex="0"
+            role="button"
+            aria-label="Open ${esc(m.full_name)} profile">
+          <td>
+            <div class="member-cell">
+              ${photos[m.member_id]
+                ? `<img class="member-photo" src="${photos[m.member_id]}" alt="">`
+                : `<div class="member-photo">${esc(initials(m.full_name))}</div>`}
+              <div>
+                <b>${esc(m.business_name || m.full_name)}</b>
+                <small>${esc(m.first_name && m.last_name
+                  ? m.first_name + ' ' + m.last_name
+                  : m.full_name)}</small>
+              </div>
+            </div>
+          </td>
+          <td>${esc(m.member_number || '—')}</td>
+          <td>${esc(m.phone || '—')}</td>
+          <td>${esc(branch)}</td>
+          <td>${statusPill(m.status)}</td>
+        </tr>
+      `;
+    }).join('');
 
 
     $('pageContent').innerHTML = `
