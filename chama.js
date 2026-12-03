@@ -488,6 +488,66 @@ async function rejectChama(groupId) {
   await openChamaProfile(groupId);
   await loadChamaDirectory();
 }
+    async function renderChamaMembers(g) {
+  const target = $('chamaProfileContent');
+  if (!target) return;
+
+  target.innerHTML = '<p>Loading group members...</p>';
+
+  try {
+    const memberships = await safeQuery(
+      db.from('chama_memberships')
+        .select('id,member_id,status,joined_at,left_at')
+        .eq('organization_id', organization.id)
+        .eq('group_id', g.id)
+        .order('joined_at', { ascending: false })
+    ) || [];
+
+    const memberIds = [...new Set(memberships.map(x => x.member_id))];
+
+    let members = [];
+
+    if (memberIds.length) {
+      members = await safeQuery(
+        db.from('members')
+          .select('id,member_number,full_name,phone,status')
+          .eq('organization_id', organization.id)
+          .in('id', memberIds)
+      ) || [];
+    }
+
+    const memberMap = {};
+    members.forEach(member => {
+      memberMap[member.id] = member;
+    });
+
+    const activeLinks = memberships.filter(x => x.status === 'ACTIVE');
+    const exitedLinks = memberships.filter(x => x.status === 'EXITED');
+
+    const renderRows = links => links.map(link => {
+      const member = memberMap[link.member_id] || {};
+
+      return `
+        <tr>
+          <td>
+            <strong>${esc(member.full_name || 'Member')}</strong>
+            <small>${esc(member.member_number || '')}</small>
+          </td>
+          <td>${esc(member.phone || '—')}</td>
+          <td>${statusPill(member.status || '—')}</td>
+          <td>${chamaDate(link.joined_at)}</td>
+          <td>
+            <button
+              class="btn btn-soft btn-sm"
+              type="button"
+              data-chama-remove="${esc(link.id)}">
+              Remove / Transfer
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
     target.innerHTML = `
       <div class="module-header">
         <h3>Active members (${activeLinks.length})</h3>
@@ -532,6 +592,7 @@ async function rejectChama(groupId) {
             <tbody>
               ${exitedLinks.map(link => {
                 const member = memberMap[link.member_id] || {};
+
                 return `
                   <tr>
                     <td>
@@ -567,8 +628,6 @@ async function rejectChama(groupId) {
     `;
   }
 }
-
-
 
 async function openAddChamaMember(g) {
   const existing = await safeQuery(db.from('chama_memberships').select('member_id')
