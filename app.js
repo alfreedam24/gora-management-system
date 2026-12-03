@@ -86,8 +86,30 @@ $('signOut').addEventListener('click',async()=>{if(db)await db.auth.signOut();lo
 $('organizationSelect').addEventListener('change',async()=>{organization=organizations.find(o=>o.id===$('organizationSelect').value)||organizations[0];profile.roleCode=organization.roleCode;profile.roleName=organization.roleName;await loadReferenceData();membersPageIndex=0;selectedMemberIds.clear();await renderMembers();});
 
 $('navigation').addEventListener('click', async (e) => {
+
+  const menuToggle = e.target.closest('#membersMenuToggle');
+
+  if (menuToggle) {
+    const submenu = $('membersSubmenu');
+    const expanded = menuToggle.getAttribute('aria-expanded') === 'true';
+
+    menuToggle.setAttribute('aria-expanded', String(!expanded));
+    submenu.classList.toggle('hidden', expanded);
+
+    return;
+  }
+
   const button = e.target.closest('[data-module]');
   if (!button) return;
+
+  document.querySelectorAll('[data-module]').forEach(item => {
+    item.classList.toggle('active', item === button);
+  });
+
+  $('sidebar').classList.remove('open');
+
+  const moduleName = button.dataset.module;
+  $('pageTitle').textContent = moduleName;
 
   document.querySelectorAll('.nav-item').forEach(x =>
     x.classList.toggle('active', x === button)
@@ -98,10 +120,13 @@ $('navigation').addEventListener('click', async (e) => {
   const moduleName = button.dataset.module;
   $('pageTitle').textContent = moduleName;
 
-  if (moduleName === 'Members') {
-    await renderMembers();
-    return;
-  }
+  if (
+  moduleName === 'Members' ||
+  moduleName === 'Members List'
+) {
+  await renderMembers();
+  return;
+}
 
   if (moduleName === 'Chamas' || moduleName === 'Groups') {
     await renderChamas();
