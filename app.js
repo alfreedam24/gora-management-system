@@ -493,6 +493,11 @@ async function renderMembers(){
   document.querySelectorAll('.member-select').forEach(el=>el.onchange=()=>{el.checked?selectedMemberIds.add(el.dataset.id):selectedMemberIds.delete(el.dataset.id);});
   
 
+ }catch(err){
+  $('pageContent').innerHTML=`<div class="warning-box"><b>Members could not be loaded.</b><br>${esc(err.message||'Database request failed')}<br><br>Check your staff role and the Supabase connection, then refresh.</div>`;
+ }
+}
+
 function debounce(fn,ms){let timer;return(...args)=>{clearTimeout(timer);timer=setTimeout(()=>fn(...args),ms);};}
 function openModal(title,subtitle,body,footer='',wide=false){const root=$('modalRoot');root.innerHTML=`<div class="modal-backdrop" id="modalBackdrop"><section class="modal ${wide?'modal-wide':''}" role="dialog" aria-modal="true"><header class="modal-header"><div><h2>${esc(title)}</h2>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div><button class="modal-close" id="modalClose" type="button" aria-label="Close">×</button></header><div class="modal-body">${body}</div>${footer?`<footer class="modal-footer">${footer}</footer>`:''}</section></div>`;$('modalClose').onclick=closeModal;$('modalBackdrop').addEventListener('click',(e)=>{if(e.target.id==='modalBackdrop')closeModal();});}
 function closeModal(){$('modalRoot').innerHTML='';}
