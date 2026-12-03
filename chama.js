@@ -488,73 +488,6 @@ async function rejectChama(groupId) {
   await openChamaProfile(groupId);
   await loadChamaDirectory();
 }
-
-async function renderChamaMembers(g) {
-  const target = $('chamaProfileContent');
-  if (!target) return;
-
-  target.innerHTML = `
-    <div class="module-header">
-      <h3>Group members</h3>
-      <button class="btn btn-primary" id="chamaAddMember" type="button">
-        + Add existing member
-      </button>
-    </div>
-    <p>Loading members...</p>
-  `;
-
-  $('chamaAddMember').onclick = () => openAddChamaMember(g);
-
-  try {
-    const links = await safeQuery(
-      db.from('chama_memberships')
-        .select('id,member_id,joined_at,status')
-        .eq('organization_id', organization.id)
-        .eq('group_id', g.id)
-        .order('created_at', { ascending: false })
-    ) || [];
-
-    const ids = [...new Set(links.map(x => x.member_id))];
-
-    const members = ids.length
-      ? await safeQuery(
-          db.from('members')
-            .select('id,member_number,full_name,phone,status')
-            .eq('organization_id', organization.id)
-            .in('id', ids)
-        ) || []
-      : [];
-
-    const memberMap = Object.fromEntries(
-      members.map(m => [m.id, m])
-    );
-
-    const activeLinks = links.filter(x => x.status === 'ACTIVE');
-    const exitedLinks = links.filter(x => x.status === 'EXITED');
-
-    const renderRows = rows => rows.map(link => {
-      const member = memberMap[link.member_id] || {};
-
-      return `
-        <tr>
-          <td>
-            <strong>${esc(member.full_name || 'Member')}</strong>
-            <small>${esc(member.member_number || '')}</small>
-          </td>
-          <td>${esc(member.phone || '—')}</td>
-          <td>${statusPill(member.status || '—')}</td>
-          <td>${chamaDate(link.joined_at)}</td>
-          <td>
-            ${link.status === 'ACTIVE'
-              ? `<button class="btn btn-soft btn-sm"
-                   data-chama-remove="${esc(link.id)}"
-                   type="button">Remove / transfer</button>`
-              : 'Exited'}
-          </td>
-        </tr>
-      `;
-    }).join('');
-
     target.innerHTML = `
       <div class="module-header">
         <h3>Active members (${activeLinks.length})</h3>
@@ -634,6 +567,8 @@ async function renderChamaMembers(g) {
     `;
   }
 }
+
+
 
 async function openAddChamaMember(g) {
   const existing = await safeQuery(db.from('chama_memberships').select('member_id')
