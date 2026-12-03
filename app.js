@@ -492,29 +492,7 @@ async function renderMembers(){
   $('selectCurrentPage').onchange=(e)=>{pageRows.forEach(m=>e.target.checked?selectedMemberIds.add(m.member_id):selectedMemberIds.delete(m.member_id));renderMembers();};
   document.querySelectorAll('.member-select').forEach(el=>el.onchange=()=>{el.checked?selectedMemberIds.add(el.dataset.id):selectedMemberIds.delete(el.dataset.id);});
   
-$('pageContent').onclick = async (e) => {
-  // Ignore clicks on checkboxes and other controls
-  if (e.target.closest('input, button, a, select, textarea')) {
-    return;
-  }
 
-  // Find the member row clicked
-  const row = e.target.closest('.member-row');
-
-  if (!row) return;
-
-  const memberId = row.dataset.memberId;
-
-  if (!memberId) {
-    toast('Member ID is missing.', 'error');
-    return;
-  }
-
-  try {
-    await window.openMemberProfile(memberId);
-  } catch (error) {
-    console.error('Open member profile error:', error);
- 
         $('submitRegistration').onclick = async () => {
   const form = $('memberRegistrationForm');
   if (!form.reportValidity()) return;
