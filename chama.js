@@ -530,19 +530,18 @@ async function rejectChama(groupId) {
       return `
         <tr>
           <td>
-            <strong>${esc(member.full_name || 'Member')}</strong>
-            <small>${esc(member.member_number || '')}</small>
-          </td>
-          <td>${esc(member.phone || '—')}</td>
-          <td>${statusPill(member.status || '—')}</td>
-          <td>${chamaDate(link.joined_at)}</td>
-          <td>
             <button
-              class="btn btn-soft btn-sm"
-              type="button"
-              data-chama-remove="${esc(link.id)}">
-              Remove / Transfer
-            </button>
+  class="btn btn-soft btn-sm"
+  type="button"
+  data-chama-financial="${esc(link.member_id)}">
+  Financial profile
+</button>
+<button
+  class="btn btn-soft btn-sm"
+  type="button"
+  data-chama-remove="${esc(link.id)}">
+  Remove / Transfer
+</button>
           </td>
         </tr>
       `;
@@ -614,7 +613,13 @@ async function rejectChama(groupId) {
     `;
 
     $('chamaAddMember').onclick = () => openAddChamaMember(g);
-
+target.querySelectorAll('[data-chama-financial]').forEach(button => {
+  button.onclick = () =>
+    openChamaMemberFinancialProfile(
+      g,
+      button.getAttribute('data-chama-financial')
+    );
+});
     target.querySelectorAll('[data-chama-remove]').forEach(button => {
       button.onclick = () =>
         openRemoveTransfer(g, button.getAttribute('data-chama-remove'));
@@ -628,7 +633,334 @@ async function rejectChama(groupId) {
     `;
   }
 }
+async function openChamaMemberFinancialProfile(g, memberId) {
+  const target = $('chamaProfileContent');
+  if (!target) return;
 
+  target.innerHTML = '<p>Loading member financial profile...</p>';
+
+  try {
+    const member = await safeQuery(
+      db.from('members')
+        .select('id,member_number,full_name,phone,status')
+        .eq('organization_id', organization.id)
+        .eq('id', memberId)
+        .single()
+    );
+
+    if (!member) throw new Error('Member not found.');
+
+    const membership = await safeQuery(
+      db.from('chama_memberships')
+        .select('id,status,joined_at')
+        .eq('organization_id', organization.id)
+        .eq('group_id', g.id)
+        .eq('member_id', memberId)
+        .eq('status', 'ACTIVE')
+        .maybeSingle()
+    );
+
+    if (!membership) {
+      throw new Error('This member is not active in this group.');
+    }
+
+    // Savings accounts and official posted balances
+    const accounts = await safeQuery(
+      db.from('savings_accounts')
+        .select('id,account_number,status,opened_at')
+        .eq('organization_id', organization.id)
+        .eq('member_id', memberId)
+    ) || [];
+
+    const accountIds = accounts.map(a => a.id);
+
+    const balances = accountIds.length
+      ? await safeQuery(
+          db.rpc('get_savings_account_balances', {
+            _organization_id: organization.id
+          })
+        ) || []
+      : [];
+
+    const memberBalance = balances
+      .filter(x => accountIds.includes(x.savings_account_id))
+      .reduce((sum, x) => sum + Number(x.posted_balance || 0), 0);
+
+    const savingsTransactions = accountIds.length
+      ? await safeQuery(
+          db.from('savings_transactions')
+            .select('transaction_number,transaction_type,amount,payment_method,status,transaction_date')
+            .eq('organization_id', organization.id)
+            .in('savings_account_id', accountIds)
+            .order('transaction_date', { ascending: false })
+            .limit(15)
+        ) || []
+      : [];
+
+    // Loans belonging to this member and this group only
+    const loans = await safeQuery(
+      db.from('gora2_loan_accounts')
+        .select('id,account_number,principal_amount,total_repayment,status,disbursed_on,maturity_date')
+        .eq('organization_id', organization.id)
+        .eq('group_id', g.id)
+        .eq('member_id', memberId)
+        .order('created_at', { ascending: false })
+    ) || [];
+
+    const loanIds = loans.map(x => x.id);
+
+    const repayments = loanIds.length
+      ? await safeQuery(
+          db.from('gora2_loan_repayments')
+            .select('id,loan_account_id,payment_date,amount,payment_method,status')
+            .eq('organization_id', organization.id)
+            .in('loan_account_id', loanIds)
+            .eq('status', 'POSTED')
+            .order('payment_date', { ascending: false })
+        ) || []
+      : [];
+
+    const repaymentIds = repayments.map(x => x.id);
+
+    const allocations = repaymentIds.length
+      ? await safeQuery(
+          db.from('gora2_loan_allocations')
+            .select('repayment_id,loan_account_id,principal_amount,amount')
+            .eq('organization_id', organization.id)
+            .in('repayment_id', repaymentIds)
+        ) || []
+      : [];
+
+    const loanSummary = loans.map(loan => {
+      const loanRepayments = repayments.filter(
+        x => x.loan_account_id === loan.id
+      );
+
+      const loanAllocations = allocations.filter(
+        x => loanRepayments.some(r => r.id === x.repayment_id)
+      );
+
+      const principalPaid = loanAllocations.reduce(
+        (sum, x) => sum + Number(x.principal_amount || 0),
+        0
+      );
+
+      const totalPaid = loanRepayments.reduce(
+        (sum, x) => sum + Number(x.amount || 0),
+        0
+      );
+
+      const outstandingPrincipal = loan.status === 'CLEARED'
+        ? 0
+        : Math.max(0, Number(loan.principal_amount || 0) - principalPaid);
+
+      return {
+        ...loan,
+        totalPaid,
+        outstandingPrincipal
+      };
+    });
+
+    const totalDisbursed = loans.reduce(
+      (sum, x) => sum + Number(x.principal_amount || 0), 0
+    );
+
+    const totalRepaid = repayments.reduce(
+      (sum, x) => sum + Number(x.amount || 0), 0
+    );
+
+    const outstanding = loanSummary.reduce(
+      (sum, x) => sum + x.outstandingPrincipal, 0
+    );
+
+    const fmt = value => chamaMoney(value);
+
+    target.innerHTML = `
+      <div class="module-header">
+        <div>
+          <h3>${esc(member.full_name || 'Member')}</h3>
+          <p>
+            ${esc(member.member_number || '')}
+            · ${esc(member.phone || 'No phone')}
+            · ${statusPill(member.status)}
+          </p>
+        </div>
+        <button class="btn btn-soft" id="chamaBackMembers" type="button">
+          Back to members
+        </button>
+      </div>
+
+      <div class="toolbar">
+        <button class="btn btn-primary" id="chamaMemberAddSavings" type="button">
+          Add savings
+        </button>
+        <button class="btn btn-primary" id="chamaMemberAddLoan" type="button">
+          Apply for loan
+        </button>
+      </div>
+
+      <div class="form-grid">
+        <div class="stat-card">
+          <small>Posted savings balance</small>
+          <h3>${fmt(memberBalance)}</h3>
+        </div>
+        <div class="stat-card">
+          <small>Loans disbursed</small>
+          <h3>${fmt(totalDisbursed)}</h3>
+        </div>
+        <div class="stat-card">
+          <small>Loan repayments</small>
+          <h3>${fmt(totalRepaid)}</h3>
+        </div>
+        <div class="stat-card">
+          <small>Outstanding principal</small>
+          <h3>${fmt(outstanding)}</h3>
+        </div>
+      </div>
+
+      <h4>Savings accounts</h4>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Status</th>
+              <th>Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${accounts.map(account => {
+              const balance = balances.find(
+                x => x.savings_account_id === account.id
+              );
+
+              return `
+                <tr>
+                  <td>${esc(account.account_number || '—')}</td>
+                  <td>${statusPill(account.status)}</td>
+                  <td>${fmt(balance?.posted_balance || 0)}</td>
+                </tr>
+              `;
+            }).join('') ||
+              '<tr><td colspan="3">No savings account.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+      <h4>Loan accounts</h4>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Principal</th>
+              <th>Repaid</th>
+              <th>Outstanding principal</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${loanSummary.map(loan => `
+              <tr>
+                <td>${esc(loan.account_number || '—')}</td>
+                <td>${fmt(loan.principal_amount)}</td>
+                <td>${fmt(loan.totalPaid)}</td>
+                <td>${fmt(loan.outstandingPrincipal)}</td>
+                <td>${statusPill(loan.status)}</td>
+              </tr>
+            `).join('') ||
+              '<tr><td colspan="5">No group-linked loans.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+      <h4>Recent savings transactions</h4>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Transaction</th>
+              <th>Amount</th>
+              <th>Method</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${savingsTransactions.map(tx => `
+              <tr>
+                <td>${esc(tx.transaction_date || '—')}</td>
+                <td>${esc(tx.transaction_type)}</td>
+                <td>${fmt(tx.amount)}</td>
+                <td>${esc(tx.payment_method || '—')}</td>
+                <td>${statusPill(tx.status)}</td>
+              </tr>
+            `).join('') ||
+              '<tr><td colspan="5">No savings transactions.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+      <h4>Recent loan repayments</h4>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Amount</th>
+              <th>Method</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${repayments.slice(0, 15).map(tx => `
+              <tr>
+                <td>${esc(tx.payment_date || '—')}</td>
+                <td>${fmt(tx.amount)}</td>
+                <td>${esc(tx.payment_method || '—')}</td>
+                <td>${statusPill(tx.status)}</td>
+              </tr>
+            `).join('') ||
+              '<tr><td colspan="4">No loan repayments.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    $('chamaBackMembers').onclick = () => renderChamaMembers(g);
+
+    $('chamaMemberAddSavings').onclick = async () => {
+      if (typeof navigateFutureWithMember !== 'function') {
+        return toast('Savings navigation is unavailable.');
+      }
+      closeModal();
+      await navigateFutureWithMember('Savings', memberId);
+    };
+
+    $('chamaMemberAddLoan').onclick = async () => {
+      if (typeof navigateFutureWithMember !== 'function') {
+        return toast('Loan navigation is unavailable.');
+      }
+      closeModal();
+      await navigateFutureWithMember('Loans', memberId);
+    };
+
+  } catch (error) {
+    console.error('Member financial profile error:', error);
+    target.innerHTML = `
+      <div class="error-box">
+        Unable to load financial profile:
+        ${chamaSafeError(error)}
+      </div>
+      <button class="btn btn-soft" id="chamaRetryFinancial" type="button">
+        Retry
+      </button>
+    `;
+
+    $('chamaRetryFinancial').onclick = () =>
+      openChamaMemberFinancialProfile(g, memberId);
+  }
+}
 async function openAddChamaMember(g) {
   const existing = await safeQuery(db.from('chama_memberships').select('member_id')
     .eq('organization_id',organization.id).eq('group_id',g.id).eq('status','ACTIVE')) || [];
