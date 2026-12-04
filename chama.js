@@ -521,31 +521,37 @@ async function rejectChama(groupId) {
       memberMap[member.id] = member;
     });
 
-    const activeLinks = memberships.filter(x => x.status === 'ACTIVE');
-    const exitedLinks = memberships.filter(x => x.status === 'EXITED');
-
+    
     const renderRows = links => links.map(link => {
       const member = memberMap[link.member_id] || {};
 
       return `
         <tr>
           <td>
+            <strong>${esc(member.full_name || 'Name unavailable')}</strong>
+            <small>${esc(member.member_number || 'No member number')}</small>
+          </td>
+          <td>${esc(member.phone || '—')}</td>
+          <td>${statusPill(member.status || 'UNKNOWN')}</td>
+          <td>${chamaDate(link.joined_at)}</td>
+          <td>
             <button
-  class="btn btn-soft btn-sm"
-  type="button"
-  data-chama-financial="${esc(link.member_id)}">
-  Financial profile
-</button>
-<button
-  class="btn btn-soft btn-sm"
-  type="button"
-  data-chama-remove="${esc(link.id)}">
-  Remove / Transfer
-</button>
+              class="btn btn-soft btn-sm"
+              type="button"
+              data-chama-financial="${esc(link.member_id)}">
+              Financial profile
+            </button>
+            <button
+              class="btn btn-soft btn-sm"
+              type="button"
+              data-chama-remove="${esc(link.id)}">
+              Remove / Transfer
+            </button>
           </td>
         </tr>
       `;
     }).join('');
+
 
     target.innerHTML = `
       <div class="module-header">
