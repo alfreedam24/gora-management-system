@@ -6,9 +6,15 @@
   "use strict";
 
   const MODULES = new Set([
-    "Loan Products","Loan Applications","Assessment & Approval",
-    "Disbursement","Repayments","Schedules & Arrears"
+    "Loans",
+    "Loan Products",
+    "Loan Applications",
+    "Assessment & Approval",
+    "Disbursement",
+    "Repayments",
+    "Schedules & Arrears"
   ]);
+
   const PRESETS = [
     {name:"Emergency",code:"EMERGENCY",category:"EMERGENCY",min:2000,max:15000,
      rate:20,period:"FOUR_WEEKS",termMin:4,termMax:4,unit:"WEEKS",frequency:"WEEKLY",grace:0},
@@ -226,9 +232,9 @@ const groupMemberNames = groupId => {
         activeView=view;
         const nav=MODULES.has(view)?view:"Loan Products";
         root.innerHTML=`
-          <div class="page-heading">
-            <div><h2>${esc(nav)}</h2><p>GORA 2.0 loan lifecycle and portfolio operations.</p></div>
-            <div class="heading-actions">${(view==="Loan Products"?isManager(ctx):(["Loan Applications","Assessment & Approval","Repayments"].includes(view)?isLoanStaff(ctx):false))?btn("+ New", "btn btn-primary","id='lm-new'"):""}</div>
+          
+            <div class="heading-actions">${(view==="Loan Products"?isManager(ctx):(["Loans","Loan Applications","Assessment & Approval","Repayments"].includes(view)?isLoanStaff(ctx):false))?btn("+ New", "btn btn-primary","id='lm-new'"):""}</div>
+
           </div>
           <div class="panel">
             <div class="toolbar" style="grid-template-columns:1fr 180px">
@@ -250,11 +256,17 @@ const groupMemberNames = groupId => {
             return (!q||text.toLowerCase().includes(q))&&(st==="ALL"||x.status===st);
           });
         };
-        if(view==="Loan Products") drawProducts();
-        else if(view==="Loan Applications"||view==="Assessment & Approval") drawApplications();
-        else if(view==="Disbursement") drawDisbursement();
-       else if(view==="Repayments") await drawRepayments();
+        
+        if (view === "Loan Products") drawProducts();
+        else if (
+          view === "Loans" ||
+          view === "Loan Applications" ||
+          view === "Assessment & Approval"
+        ) drawApplications();
+        else if (view === "Disbursement") drawDisbursement();
+        else if (view === "Repayments") await drawRepayments();
         else await drawSchedules();
+
 
         
 const redraw=()=>drawTableCurrent().catch(e=>{
@@ -266,13 +278,19 @@ document.getElementById("lm-status").onchange=redraw;
         if(document.getElementById("lm-new")) document.getElementById("lm-new").onclick=()=>openNew();
 
         
-async function drawTableCurrent(){
-  if(view==="Loan Products") drawProducts();
-  else if(view==="Loan Applications"||view==="Assessment & Approval") drawApplications();
-  else if(view==="Disbursement") drawDisbursement();
-  else if(view==="Repayments") await drawRepayments();
+
+async function drawTableCurrent() {
+  if (view === "Loan Products") drawProducts();
+  else if (
+    view === "Loans" ||
+    view === "Loan Applications" ||
+    view === "Assessment & Approval"
+  ) drawApplications();
+  else if (view === "Disbursement") drawDisbursement();
+  else if (view === "Repayments") await drawRepayments();
   else await drawSchedules();
 }
+
 
         function drawProducts(){
           const rows=filtered(products,"products");
@@ -332,14 +350,23 @@ async function drawTableCurrent(){
         }
       }
 
-      function openNew(){
-        if(activeView==="Loan Products")openProduct();
-        else if(activeView==="Loan Applications"||activeView==="Assessment & Approval")openApplication();
-        else if(activeView==="Repayments") {
- openRepayment(null,ctx.selectedBorrowerId||null);
-}
-        else toast("Choose an application or loan account first.","error");
+      
+      function openNew() {
+        if (activeView === "Loan Products") {
+          openProduct();
+        } else if (
+          activeView === "Loans" ||
+          activeView === "Loan Applications" ||
+          activeView === "Assessment & Approval"
+        ) {
+          openApplication();
+        } else if (activeView === "Repayments") {
+          openRepayment(null, ctx.selectedBorrowerId || null);
+        } else {
+          ctx.toast("Choose an application or loan account first.", "error");
+        }
       }
+
 
       function openProduct(product=null,preset=null){
         const p=product||preset||{};
