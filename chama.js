@@ -249,11 +249,13 @@ async function openChamaProfile(groupId) {
         <div class="stat-card"><small>This week's collected</small><h3 id="chamaMetricWeekly">—</h3></div>
       </div>
       <div class="toolbar">
-        <button class="btn btn-soft" id="chamaMembersTab" type="button">Members</button>
-        <button class="btn btn-soft" id="chamaCollectionTab" type="button">Weekly collection</button>
-        <button class="btn btn-soft" id="chamaHistoryTab" type="button">Collection history</button>
-        <button class="btn btn-soft" id="chamaReportBtn" type="button">Export report</button>
-      </div>
+  <button class="btn btn-soft" id="chamaMembersTab" type="button">Members</button>
+  <button class="btn btn-soft" id="chamaCollectionTab" type="button">Weekly collection</button>
+  <button class="btn btn-soft" id="chamaHistoryTab" type="button">Collection history</button>
+  <button class="btn btn-soft" id="chamaMeetingsTab" type="button">Meetings & attendance</button>
+  <button class="btn btn-soft" id="chamaFinesTab" type="button">Fines account</button>
+  <button class="btn btn-soft" id="chamaReportBtn" type="button">Export report</button>
+</div>
       <div id="chamaProfileContent"><p>Loading profile…</p></div>
       <div class="toolbar" id="chamaApprovalActions"></div>
     </div>`;
@@ -261,13 +263,18 @@ async function openChamaProfile(groupId) {
     `<button class="btn btn-soft" id="chamaProfileClose" type="button">Close</button>`, true);
 
   $('chamaProfileClose').onclick = closeModal;
-  $('chamaEditBtn').onclick = () => openEditChama(g);
-  $('chamaMembersTab').onclick = () => renderChamaMembers(g);
-  $('chamaCollectionTab').onclick = () => renderChamaWeeklyCollection(g);
-  $('chamaHistoryTab').onclick = () => renderChamaCollectionHistory(g);
-  $('chamaReportBtn').onclick = () => exportChamaReport(g);
-  await loadChamaMetrics(g);
-  await renderChamaMembers(g);
+$('chamaEditBtn').onclick = () => openEditChama(g);
+$('chamaMembersTab').onclick = () => renderChamaMembers(g);
+$('chamaCollectionTab').onclick = () => renderChamaWeeklyCollection(g);
+$('chamaHistoryTab').onclick = () => renderChamaCollectionHistory(g);
+
+// ADD THESE TWO:
+$('chamaMeetingsTab').onclick = () => renderChamaMeetings(g);
+$('chamaFinesTab').onclick = () => renderChamaFines(g);
+
+$('chamaReportBtn').onclick = () => exportChamaReport(g);
+await loadChamaMetrics(g);
+await renderChamaMembers(g);
 
   const actions = $('chamaApprovalActions');
   if (g.status === 'PENDING') {
@@ -1640,4 +1647,414 @@ async function exportChamaCollectionSheet(g) {
     a.download=`${(g.group_code||'chama').replace(/[^a-z0-9-_]/gi,'_')}_weekly_${start}.csv`;a.click();URL.revokeObjectURL(url);
     toast('Weekly collection sheet exported.');
   } catch(error) { toast(error?.message||'Unable to export collection sheet.'); }
+}
+// ======================================================
+// CHAMA MEETINGS AND ATTENDANCE
+// ======================================================
+
+async function renderChamaMeetings(g) {
+  const target = $('chamaProfileContent');
+  target.innerHTML = '<h3>Meetings & attendance</h3><p>Loading...</p>';
+
+  try {
+    const meetings = await safeQuery(
+      db.from('chama_meetings')
+        .select('id,meeting_date,meeting_time,venue,notes')
+        .eq('organization_id', organization.id)
+        .eq('group_id', g.id)
+        .order('meeting_date', { ascending: false })
+    ) || [];
+
+    target.innerHTML = `
+      <div class="module-header">
+        <h3>Meetings & attendance</h3>
+        <button class="btn btn-primary" id="addChamaMeeting">+ Record meeting</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Date</th><th>Time</th><th>Venue</th><th>Notes</th><th>Action</th></tr>
+          </thead>
+          <tbody>
+            ${meetings.map(m => `
+              <tr>
+                <td>${chamaDate(m.meeting_date)}</td>
+                <td>${esc(m.meeting_time || '—')}</td>
+                <td>${esc(m.venue || '—')}</td>
+                <td>${esc(m.notes || '—')}</td>
+                <td>
+                  <button class="btn btn-soft btn-sm"
+                    data-take-attendance="${esc(m.id)}">
+                    Take attendance
+                  </button>
+                </td>
+              </tr>
+            `).join('') || '<tr><td colspan="5">No meetings recorded.</td></tr>'}
+          </tbody>
+        </table>
+      </div>`;
+
+    $('addChamaMeeting').onclick = () => openChamaMeetingForm(g);
+
+    target.querySelectorAll('[data-take-attendance]').forEach(btn => {
+      btn.onclick = () => openChamaAttendance(
+        g, btn.getAttribute('data-take-attendance')
+      );
+    });
+  } catch (error) {
+    target.innerHTML = `<div class="error-box">${chamaSafeError(error)}</div>`;
+  }
+}
+
+function openChamaMeetingForm(g) {
+  const today = chamaLocalDateKey(new Date());
+
+  const body = `
+    <form id="chamaMeetingForm">
+      <label class="form-field">Meeting date *
+        <input type="date" name="meeting_date" value="${today}" required>
+      </label>
+      <label class="form-field">Meeting time
+        <input type="time" name="meeting_time">
+      </label>
+      <label class="form-field">Venue
+        <input name="venue" maxlength="180"
+          value="${esc(g.meeting_venue || '')}">
+      </label>
+      <label class="form-field">Minutes / notes
+        <textarea name="notes" rows="4"></textarea>
+      </label>
+      <p id="chamaMeetingMessage"></p>
+    </form>`;
+
+  openModal('Record Meeting', g.group_name, body,
+    '<button class="btn btn-primary" id="saveChamaMeeting">Save meeting</button>', true);
+
+  $('saveChamaMeeting').onclick = async () => {
+    const form = $('chamaMeetingForm');
+    if (!form.reportValidity()) return;
+
+    const d = Object.fromEntries(new FormData(form).entries());
+    const btn = $('saveChamaMeeting');
+    btn.disabled = true;
+
+    try {
+      const { error } = await db.from('chama_meetings').insert({
+        organization_id: organization.id,
+        group_id: g.id,
+        meeting_date: d.meeting_date,
+        meeting_time: d.meeting_time || null,
+        venue: d.venue || null,
+        notes: d.notes || null,
+        recorded_by: authUser.id
+      });
+
+      if (error) throw error;
+
+      closeModal();
+      toast('Meeting recorded.');
+      await renderChamaMeetings(g);
+    } catch (error) {
+      setMessage('chamaMeetingMessage', error.message);
+      btn.disabled = false;
+    }
+  };
+}
+
+async function openChamaAttendance(g, meetingId) {
+  try {
+    const links = await safeQuery(
+      db.from('chama_memberships')
+        .select('member_id')
+        .eq('organization_id', organization.id)
+        .eq('group_id', g.id)
+        .eq('status', 'ACTIVE')
+    ) || [];
+
+    const ids = [...new Set(links.map(x => x.member_id))];
+
+    const members = ids.length ? await safeQuery(
+      db.from('members')
+        .select('id,full_name,member_number')
+        .eq('organization_id', organization.id)
+        .in('id', ids)
+        .order('full_name')
+    ) || [] : [];
+
+    const existing = await safeQuery(
+      db.from('chama_meeting_attendance')
+        .select('member_id,attendance_status')
+        .eq('organization_id', organization.id)
+        .eq('group_id', g.id)
+        .eq('meeting_id', meetingId)
+    ) || [];
+
+    const saved = Object.fromEntries(
+      existing.map(x => [x.member_id, x.attendance_status])
+    );
+
+    const body = `
+      <form id="chamaAttendanceForm">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>Member</th><th>Member no.</th><th>Attendance</th></tr>
+            </thead>
+            <tbody>
+              ${members.map(m => `
+                <tr>
+                  <td>${esc(m.full_name)}</td>
+                  <td>${esc(m.member_number || '—')}</td>
+                  <td>
+                    <select data-attendance-member="${esc(m.id)}" required>
+                      <option value="">Select</option>
+                      <option value="PRESENT" ${saved[m.id] === 'PRESENT' ? 'selected' : ''}>Present</option>
+                      <option value="ABSENT" ${saved[m.id] === 'ABSENT' ? 'selected' : ''}>Absent</option>
+                      <option value="EXCUSED" ${saved[m.id] === 'EXCUSED' ? 'selected' : ''}>Excused</option>
+                    </select>
+                  </td>
+                </tr>
+              `).join('') || '<tr><td colspan="3">No active members.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        <p id="chamaAttendanceMessage"></p>
+      </form>`;
+
+    openModal('Meeting Attendance', g.group_name, body,
+      '<button class="btn btn-primary" id="saveChamaAttendance">Save attendance</button>', true);
+
+    $('saveChamaAttendance').onclick = async () => {
+      const selects = [
+        ...$('chamaAttendanceForm').querySelectorAll('[data-attendance-member]')
+      ];
+
+      if (selects.some(s => !s.value)) {
+        return setMessage('chamaAttendanceMessage',
+          'Select attendance for every member.');
+      }
+
+      const rows = selects.map(s => ({
+        organization_id: organization.id,
+        meeting_id: meetingId,
+        group_id: g.id,
+        member_id: s.dataset.attendanceMember,
+        attendance_status: s.value,
+        recorded_by: authUser.id
+      }));
+
+      const btn = $('saveChamaAttendance');
+      btn.disabled = true;
+
+      try {
+        if (rows.length) {
+          const { error } = await db.from('chama_meeting_attendance')
+            .upsert(rows, { onConflict: 'meeting_id,member_id' });
+          if (error) throw error;
+        }
+
+        closeModal();
+        toast('Attendance saved.');
+        await renderChamaMeetings(g);
+      } catch (error) {
+        setMessage('chamaAttendanceMessage', error.message);
+        btn.disabled = false;
+      }
+    };
+  } catch (error) {
+    toast(error.message || 'Unable to load attendance.');
+  }
+}
+
+
+// ======================================================
+// CHAMA FINES ACCOUNT
+// ======================================================
+
+async function renderChamaFines(g) {
+  const target = $('chamaProfileContent');
+  target.innerHTML = '<h3>Fines account</h3><p>Loading...</p>';
+
+  try {
+    const links = await safeQuery(
+      db.from('chama_memberships')
+        .select('member_id')
+        .eq('organization_id', organization.id)
+        .eq('group_id', g.id)
+        .eq('status', 'ACTIVE')
+    ) || [];
+
+    const ids = [...new Set(links.map(x => x.member_id))];
+
+    const [assessments, payments, members] = await Promise.all([
+      safeQuery(db.from('gora_fine_assessments')
+        .select('member_id,fine_date,category,description,amount,status')
+        .eq('organization_id', organization.id)
+        .eq('group_id', g.id)
+        .order('fine_date', { ascending: false })),
+
+      ids.length ? safeQuery(db.from('gora2_fine_payments')
+        .select('member_id,fine_date,fine_category,amount,payment_method,reference_number,status')
+        .eq('organization_id', organization.id)
+        .in('member_id', ids)
+        .order('fine_date', { ascending: false })) : [],
+
+      ids.length ? safeQuery(db.from('members')
+        .select('id,full_name,member_number')
+        .eq('organization_id', organization.id)
+        .in('id', ids)) : []
+    ]);
+
+    const memberMap = Object.fromEntries(
+      (members || []).map(m => [m.id, m])
+    );
+
+    target.innerHTML = `
+      <div class="module-header">
+        <h3>Fines account</h3>
+        <button class="btn btn-primary" id="assessChamaFine">
+          + Assess fine
+        </button>
+      </div>
+
+      <h4>Fine assessments</h4>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Date</th><th>Member</th><th>Category</th><th>Amount</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            ${(assessments || []).map(f => `
+              <tr>
+                <td>${chamaDate(f.fine_date)}</td>
+                <td>${esc(memberMap[f.member_id]?.full_name || 'Member')}</td>
+                <td>${esc(f.category)}</td>
+                <td>${chamaMoney(f.amount)}</td>
+                <td>${esc(f.status)}</td>
+              </tr>
+            `).join('') || '<tr><td colspan="5">No fine assessments.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+      <h4>Fine payments</h4>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Date</th><th>Member</th><th>Category</th><th>Amount</th><th>Method</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            ${(payments || []).map(p => `
+              <tr>
+                <td>${chamaDate(p.fine_date)}</td>
+                <td>${esc(memberMap[p.member_id]?.full_name || 'Member')}</td>
+                <td>${esc(p.fine_category)}</td>
+                <td>${chamaMoney(p.amount)}</td>
+                <td>${esc(p.payment_method)}</td>
+                <td>${esc(p.status)}</td>
+              </tr>
+            `).join('') || '<tr><td colspan="6">No fine payments.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+      <p class="note-box">
+        Fine payments are displayed separately. The current database does
+        not link a payment to a specific fine assessment, so this screen
+        does not deduct payments from assessment balances.
+      </p>`;
+
+    $('assessChamaFine').onclick = () =>
+      openChamaFineForm(g, ids, members || []);
+
+  } catch (error) {
+    target.innerHTML = `<div class="error-box">${chamaSafeError(error)}</div>`;
+  }
+}
+
+function openChamaFineForm(g, memberIds, members) {
+  const options = members.map(m => `
+    <option value="${esc(m.id)}">
+      ${esc(m.full_name)} — ${esc(m.member_number || '')}
+    </option>
+  `).join('');
+
+  const body = `
+    <form id="chamaFineForm">
+      <label class="form-field">Member *
+        <select name="member_id" required>
+          <option value="">Select member</option>${options}
+        </select>
+      </label>
+
+      <label class="form-field">Fine date *
+        <input type="date" name="fine_date"
+          value="${chamaLocalDateKey(new Date())}" required>
+      </label>
+
+      <label class="form-field">Fine category *
+        <select name="category" required>
+          <option value="ABSENCE">Absence</option>
+          <option value="LATE_ATTENDANCE">Late attendance</option>
+          <option value="MISSED_SAVINGS">Missed savings</option>
+          <option value="OTHER">Other</option>
+        </select>
+      </label>
+
+      <label class="form-field">Amount (KES) *
+        <input type="number" name="amount" min="0.01" step="0.01" required>
+      </label>
+
+      <label class="form-field">Description
+        <input name="description" maxlength="500">
+      </label>
+
+      <p class="note-box">This records a fine assessment, not a payment.</p>
+      <p id="chamaFineMessage"></p>
+    </form>`;
+
+  openModal('Assess Member Fine', g.group_name, body,
+    '<button class="btn btn-primary" id="saveChamaFine">Save assessment</button>', true);
+
+  $('saveChamaFine').onclick = async () => {
+    const form = $('chamaFineForm');
+    if (!form.reportValidity()) return;
+
+    const d = Object.fromEntries(new FormData(form).entries());
+    const amount = Number(d.amount);
+
+    if (!memberIds.includes(d.member_id)) {
+      return setMessage('chamaFineMessage', 'Select an active group member.');
+    }
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return setMessage('chamaFineMessage', 'Enter a valid amount.');
+    }
+
+    const btn = $('saveChamaFine');
+    btn.disabled = true;
+
+    try {
+      const { error } = await db.from('gora_fine_assessments').insert({
+        organization_id: organization.id,
+        group_id: g.id,
+        member_id: d.member_id,
+        fine_date: d.fine_date,
+        category: d.category,
+        description: d.description || null,
+        amount,
+        status: 'OUTSTANDING',
+        created_by: authUser.id
+      });
+
+      if (error) throw error;
+
+      closeModal();
+      toast('Fine assessment recorded.');
+      await renderChamaFines(g);
+    } catch (error) {
+      setMessage('chamaFineMessage', error.message);
+      btn.disabled = false;
+    }
+  };
 }
