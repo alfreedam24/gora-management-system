@@ -503,8 +503,11 @@ async function rejectChama(groupId) {
         .order('joined_at', { ascending: false })
     ) || [];
 
-    const memberIds = [...new Set(memberships.map(x => x.member_id))];
+    // Separate active members from membership history.
+    const activeLinks = memberships.filter(x => x.status === 'ACTIVE');
+    const exitedLinks = memberships.filter(x => x.status !== 'ACTIVE');
 
+    const memberIds = [...new Set(memberships.map(x => x.member_id))];
     let members = [];
 
     if (memberIds.length) {
@@ -516,12 +519,10 @@ async function rejectChama(groupId) {
       ) || [];
     }
 
-    const memberMap = {};
-    members.forEach(member => {
-      memberMap[member.id] = member;
-    });
+    const memberMap = Object.fromEntries(
+      members.map(member => [member.id, member])
+    );
 
-    
     const renderRows = links => links.map(link => {
       const member = memberMap[link.member_id] || {};
 
@@ -535,14 +536,12 @@ async function rejectChama(groupId) {
           <td>${statusPill(member.status || 'UNKNOWN')}</td>
           <td>${chamaDate(link.joined_at)}</td>
           <td>
-            <button
-              class="btn btn-soft btn-sm"
+            <button class="btn btn-soft btn-sm"
               type="button"
               data-chama-financial="${esc(link.member_id)}">
               Financial profile
             </button>
-            <button
-              class="btn btn-soft btn-sm"
+            <button class="btn btn-soft btn-sm"
               type="button"
               data-chama-remove="${esc(link.id)}">
               Remove / Transfer
@@ -552,10 +551,12 @@ async function rejectChama(groupId) {
       `;
     }).join('');
 
-
     target.innerHTML = `
       <div class="module-header">
-        <h3>Active members (${activeLinks.length})</h3>
+        <div>
+          <h3>Group members</h3>
+          <p>${activeLinks.length} active · ${exitedLinks.length} exited</p>
+        </div>
         <button class="btn btn-primary" id="chamaAddMember" type="button">
           + Add existing member
         </button>
@@ -565,11 +566,11 @@ async function rejectChama(groupId) {
         <table class="data-table">
           <thead>
             <tr>
-              <th>Member</th>
+              <th>Member name / number</th>
               <th>Phone</th>
               <th>Member status</th>
               <th>Joined</th>
-              <th>Action</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -580,34 +581,31 @@ async function rejectChama(groupId) {
       </div>
 
       <details style="margin-top:20px">
-        <summary>
-          Membership history (${exitedLinks.length} exited)
-        </summary>
+        <summary>Membership history (${exitedLinks.length} exited)</summary>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr>
-                <th>Member</th>
+                <th>Member name / number</th>
                 <th>Phone</th>
                 <th>Member status</th>
                 <th>Joined</th>
-                <th>Status</th>
+                <th>Membership status</th>
               </tr>
             </thead>
             <tbody>
               ${exitedLinks.map(link => {
                 const member = memberMap[link.member_id] || {};
-
                 return `
                   <tr>
                     <td>
-                      ${esc(member.full_name || 'Member')}
+                      <strong>${esc(member.full_name || 'Member')}</strong>
                       <small>${esc(member.member_number || '')}</small>
                     </td>
                     <td>${esc(member.phone || '—')}</td>
-                    <td>${statusPill(member.status || '—')}</td>
+                    <td>${statusPill(member.status || 'UNKNOWN')}</td>
                     <td>${chamaDate(link.joined_at)}</td>
-                    <td>Exited</td>
+                    <td>${esc(link.status || 'EXITED')}</td>
                   </tr>
                 `;
               }).join('') ||
@@ -619,16 +617,19 @@ async function rejectChama(groupId) {
     `;
 
     $('chamaAddMember').onclick = () => openAddChamaMember(g);
-target.querySelectorAll('[data-chama-financial]').forEach(button => {
-  button.onclick = () =>
-    openChamaMemberFinancialProfile(
-      g,
-      button.getAttribute('data-chama-financial')
-    );
-});
+
+    target.querySelectorAll('[data-chama-financial]').forEach(button => {
+      button.onclick = () => openChamaMemberFinancialProfile(
+        g,
+        button.getAttribute('data-chama-financial')
+      );
+    });
+
     target.querySelectorAll('[data-chama-remove]').forEach(button => {
-      button.onclick = () =>
-        openRemoveTransfer(g, button.getAttribute('data-chama-remove'));
+      button.onclick = () => openRemoveTransfer(
+        g,
+        button.getAttribute('data-chama-remove')
+      );
     });
 
   } catch (error) {
@@ -639,6 +640,7 @@ target.querySelectorAll('[data-chama-financial]').forEach(button => {
     `;
   }
 }
+
 async function openChamaMemberFinancialProfile(g, memberId) {
   const target = $('chamaProfileContent');
   if (!target) return;
@@ -796,12 +798,17 @@ async function openChamaMemberFinancialProfile(g, memberId) {
         </button>
       </div>
 
-      <div class="toolbar">
+            <div class="toolbar">
         <button class="btn btn-primary" id="chamaMemberAddSavings" type="button">
           Add savings
         </button>
+
         <button class="btn btn-primary" id="chamaMemberAddLoan" type="button">
           Apply for loan
+        </button>
+
+        <button class="btn btn-primary" id="chamaMemberAddRepayment" type="button">
+          Add repayment
         </button>
       </div>
 
@@ -950,7 +957,19 @@ async function openChamaMemberFinancialProfile(g, memberId) {
       closeModal();
       await navigateFutureWithMember('Loans', memberId);
     };
+    $('chamaMemberAddRepayment').onclick = async () => {
+      if (typeof navigateFutureWithMember !== 'function') {
+        return toast('Loan navigation is unavailable.');
+      }
 
+      if (!loanSummary.some(loan => loan.status === 'OPEN')) {
+        return toast('This member has no open loan account for repayment.');
+      }
+
+      closeModal();
+
+      await navigateFutureWithMember('Repayments', memberId);
+    };
   } catch (error) {
     console.error('Member financial profile error:', error);
     target.innerHTML = `
