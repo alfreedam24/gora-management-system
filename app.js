@@ -1035,7 +1035,7 @@ async function openMemberProfile(memberId, tab = 'Overview') {
   loanIds.length
     ? safeQuery(
         db.from('gora2_loan_repayments')
-          .select('payment_date,amount,payment_method,reference_number,status,journal_entry_id')
+          .select('loan_account_id,payment_date,amount,payment_method,reference_number,status,journal_entry_id')
           .eq('organization_id', organization.id)
           .in('loan_account_id', loanIds)
       )
