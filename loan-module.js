@@ -781,13 +781,14 @@ function openDisburse(a) {
     `;
     return;
   }
+        const repaymentKey = crypto.randomUUID();
         ed.innerHTML=`<div class="panel"><h3>Record repayment</h3><form id="lm-repay-form" class="form-grid">
           <label class="form-field">Loan account<select id="lm-account">${eligible.map(a=>`<option value="${a.id}" ${a.id===selected?"selected":""}>${esc(a.account_number)} · ${esc(borrowerName(a))}</option>`).join("")}</select></label>
           ${field("Payment date","paydate",dateToday(),"date","required")}
           ${field("Amount KES","payamount","","number",'min="0.01" step="0.01" required')}
           ${select("Method","paymethod",["CASH","MPESA","BANK"],"MPESA")}
           ${field("Payment number / transaction code","payref","","text","required")}
-          ${field("Idempotency key (optional)","paykey")}
+          <input id="lm-paykey" type="hidden" value="${repaymentKey}">
           ${field("Notes","paynotes")}
         </form><p class="message" id="lm-repay-msg"></p>${btn("Post repayment","btn btn-primary","id='lm-repay-post'")}</div>`;
         
