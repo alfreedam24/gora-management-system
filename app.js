@@ -1378,6 +1378,50 @@ function legacyProfileTabContent(p,tab){const m=p.member;if(tab==='Overview'){co
       </div>
     `;
   }
+    if (tab === 'Loans') {
+  const payments = (p.repaymentHistory || [])
+    .filter(x => x.status === 'POSTED')
+    .sort((a, b) =>
+      String(b.payment_date || '').localeCompare(String(a.payment_date || ''))
+    );
+
+  return `
+    ${legacyProfileTabContent(p, 'Loans')}
+
+    <div class="profile-subhead">Loan repayment history</div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Loan account</th>
+            <th>Payment date</th>
+            <th>Amount</th>
+            <th>Payment method</th>
+            <th>Reference / receipt</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${payments.length ? payments.map(x => `
+            <tr>
+              <td>${esc(p.loans.find(l =>
+                l.id === x.loan_account_id
+              )?.loan_account_number || '—')}</td>
+              <td>${esc(x.payment_date || '—')}</td>
+              <td>${money(x.amount)}</td>
+              <td>${esc(x.payment_method || '—')}</td>
+              <td>${esc(x.reference_number || '—')}</td>
+              <td>${statusPill(x.status)}</td>
+            </tr>
+          `).join('') : `
+            <tr><td colspan="6">No posted repayments found.</td></tr>
+          `}
+        </tbody>
+      </table>
+    </div>
+  `;
+} 
 if (tab === 'Financial history') {
   const rows = p.financialHistory || [];
 
