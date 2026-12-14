@@ -467,34 +467,88 @@ function openEditChama(g) {
   };
 }
 
+
 async function updateChamaStatus(groupId, status) {
-  const patch = { status, updated_at: new Date().toISOString() };
-  if (status === 'ACTIVE') {
-    patch.approved_by = authUser?.id || null;
-    patch.approved_at = new Date().toISOString();
-    patch.rejected_by = null; patch.rejected_at = null; patch.rejection_reason = null;
+  try {
+    // Initial approval must use the secure database RPC.
+    if (status === 'ACTIVE') {
+      const { data: group, error: fetchError } = await db
+        .from('chama_groups')
+        .select('id,status')
+        .eq('organization_id', organization.id)
+        .eq('id', groupId)
+        .single();
+
+      if (fetchError) throw fetchError;
+
+      if (group.status === 'PENDING') {
+        const { error } = await db.rpc('approve_chama_group', {
+          _group_id: groupId
+        });
+        if (error) throw error;
+      } else if (group.status === 'PAUSED') {
+        // Reactivation is not a new approval.
+        const { error } = await db
+          .from('chama_groups')
+          .update({
+            status: 'ACTIVE',
+            updated_at: new Date().toISOString()
+          })
+          .eq('organization_id', organization.id)
+          .eq('id', groupId)
+          .eq('status', 'PAUSED');
+
+        if (error) throw error;
+      } else {
+        throw new Error('This group cannot be activated from its current status.');
+      }
+    } else if (['PAUSED', 'CLOSED'].includes(status)) {
+      const { error } = await db
+        .from('chama_groups')
+        .update({
+          status,
+          updated_at: new Date().toISOString()
+        })
+        .eq('organization_id', organization.id)
+        .eq('id', groupId);
+
+      if (error) throw error;
+    } else {
+      throw new Error('Unsupported group status.');
+    }
+
+    toast(`Group status changed to ${status}.`);
+    await openChamaProfile(groupId);
+    await loadChamaDirectory();
+  } catch (error) {
+    console.error('Chama status update failed:', error);
+    toast(error.message || 'Unable to update group status.');
   }
-  if (status === 'CLOSED') patch.updated_at = new Date().toISOString();
-  const { error } = await db.from('chama_groups').update(patch)
-    .eq('organization_id', organization.id).eq('id', groupId);
-  if (error) return toast(error.message);
-  toast(`Group status changed to ${status}.`);
-  await openChamaProfile(groupId);
-  await loadChamaDirectory();
 }
 
 async function rejectChama(groupId) {
-  const reason = prompt('Reason for rejecting this group (at least 5 characters):');
-  if (!reason || reason.trim().length < 5) return toast('Please enter a rejection reason.');
-  const { error } = await db.from('chama_groups').update({
-    status:'REJECTED',rejected_by:authUser?.id||null,rejected_at:new Date().toISOString(),
-    rejection_reason:reason.trim(),updated_at:new Date().toISOString()
-  }).eq('organization_id',organization.id).eq('id',groupId);
-  if (error) return toast(error.message);
-  toast('Group rejected.');
-  await openChamaProfile(groupId);
-  await loadChamaDirectory();
+  const reason = prompt('Reason for rejecting this group:');
+  if (!reason || reason.trim().length < 5) {
+    return toast('Enter a rejection reason of at least 5 characters.');
+  }
+
+  try {
+    const { error } = await db.rpc('reject_chama_group', {
+      _group_id: groupId,
+      _reason: reason.trim()
+    });
+
+    if (error) throw error;
+
+    toast('Group rejected successfully.');
+    await openChamaProfile(groupId);
+    await loadChamaDirectory();
+  } catch (error) {
+    console.error('Chama rejection failed:', error);
+    toast(error.message || 'Unable to reject group.');
+  }
 }
+
     async function renderChamaMembers(g) {
   const target = $('chamaProfileContent');
   if (!target) return;
