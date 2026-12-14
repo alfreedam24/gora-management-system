@@ -786,7 +786,7 @@ function openDisburse(a) {
           ${field("Payment date","paydate",dateToday(),"date","required")}
           ${field("Amount KES","payamount","","number",'min="0.01" step="0.01" required')}
           ${select("Method","paymethod",["CASH","MPESA","BANK"],"MPESA")}
-          ${field("Reference / receipt","payref")}
+          ${field("Payment number / transaction code","payref","","text","required")}
           ${field("Idempotency key (optional)","paykey")}
           ${field("Notes","paynotes")}
         </form><p class="message" id="lm-repay-msg"></p>${btn("Post repayment","btn btn-primary","id='lm-repay-post'")}</div>`;
